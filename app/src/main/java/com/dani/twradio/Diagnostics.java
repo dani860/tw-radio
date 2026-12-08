@@ -219,6 +219,7 @@ public final class Diagnostics {
         waitFor(() -> core.freq != before, 1500, ok -> {
             if (!ok) { set(iStep, State.FAIL, "התדר לא זז"); restore(next); return; }
             int delta = core.freq - before;
+            if (delta != 0 && Math.abs(delta) <= 50) { ctl.store.stepRaw = Math.abs(delta); ctl.store.save(); }
             String size = RadioCore.isFmRaw(before) ? (Math.abs(delta) * 10) + " kHz" : Math.abs(delta) + " kHz";
             if (delta > 0) set(iStep, State.PASS, "\"צעד למעלה\" עולה · גודל צעד " + size);
             else set(iStep, State.FAIL, "\"צעד למעלה\" יורד (הכיוון הפוך) · גודל צעד " + size);

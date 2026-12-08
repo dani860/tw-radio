@@ -6,6 +6,7 @@ import android.os.Message;
 import android.os.SystemClock;
 import android.tw.john.TWUtil;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -61,6 +62,9 @@ public final class RadioCore {
     public int statusFlags = 0;   // 1025/0: 0x8 LOC/DX, 0x10 stereo, 0x80 scanning
     public int rdsFlags = 0;      // 1028 low 16 bits: 0x2 TA on, 0x4 REG, 0x20 TA, 0x40 AF, 0x80 TP
     public String rangeInfo = null; // last 1030 message (region, band limits, step), raw
+    public int fmMin = 0, fmMax = 0;  // FM limits, when message 1030 carries them (0 = unknown)
+    /** Tuning commands sent so far (auto-resume only acts before the first one). */
+    public int userCommands = 0;
     /** How many messages of each id arrived since connect (for diagnostics). */
     public final Map<Integer, Integer> msgCount = new TreeMap<>();
     public boolean connected = false;
@@ -122,32 +126,67 @@ public final class RadioCore {
 
     // ---------- commands ----------
 
-    public void write(int what, int a1, int a2) {
-        if (tw == null) { log("not connected"); return; }
-        try {
-            tw.write(what, a1, a2);
-            log("> " + what + "," + a1 + "," + a2);
-        } catch (Throwable t) { log("write error " + t); }
+    /*
+     * Command queue: commands go out one at a time with a short gap, so a burst
+     * (state query, toggles, tuning) never floods the MCU. A write that throws
+     * means the TWUtil link is broken: it is closed and the watchdog reconnects.
+     */
+    private static final long GAP_MS = 60;
+    private final ArrayDeque<int[]> queue = new ArrayDeque<>();
+    private boolean pumping = false;
+
+    public void write(int what, int a1, int a2) { enqueue(new int[]{what, a1, a2, 3}); }
+
+    public void write(int what, int a1) { enqueue(new int[]{what, a1, 0, 2}); }
+
+    private void enqueue(int[] cmd) {
+        if (tw == null) { log("not connected, dropped " + cmd[0] + "," + cmd[1]); return; }
+        if (queue.size() > 50) { log("queue full, dropped " + cmd[0]); return; }
+        queue.add(cmd);
+        if (!pumping) { pumping = true; main.post(pump); }
     }
 
-    public void write(int what, int a1) {
-        if (tw == null) { log("not connected"); return; }
-        try {
-            tw.write(what, a1);
-            log("> " + what + "," + a1);
-        } catch (Throwable t) { log("write error " + t); }
+    private final Runnable pump = new Runnable() {
+        @Override public void run() {
+            int[] c = queue.poll();
+            if (c == null || tw == null) { pumping = false; queue.clear(); return; }
+            try {
+                if (c[3] == 3) tw.write(c[0], c[1], c[2]); else tw.write(c[0], c[1]);
+                log("> " + c[0] + "," + c[1] + (c[3] == 3 ? "," + c[2] : ""));
+            } catch (Throwable t) {
+                log("write error " + t + " – reconnecting");
+                error = String.valueOf(t);
+                disconnect();
+                notifyChanged();
+            }
+            main.postDelayed(this, GAP_MS);
+        }
+    };
+
+    /** Reconnects every 10 s while the link is down. Started once by the service. */
+    private boolean watchdogOn = false;
+
+    public void startWatchdog() {
+        if (watchdogOn) return;
+        watchdogOn = true;
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!connected) { log("watchdog: reconnecting"); connect(); }
+                main.postDelayed(this, 10000);
+            }
+        }, 10000);
     }
 
     public void takeAudio() { write(MSG_SOURCE, 1); }
     public void setForeground(boolean fg) { write(MSG_ACTIVITY, 192, fg ? 1 : 0); }
     /** Verified: 1025,1,0 = seek up, 1025,1,1 = seek down. */
-    public void seek(boolean up) { write(MSG_STATUS, 1, up ? 0 : 1); }
+    public void seek(boolean up) { userCommands++; write(MSG_STATUS, 1, up ? 0 : 1); }
     /** Verified: 1025,2,0 = step up, 1025,2,1 = step down. */
-    public void step(boolean up) { write(MSG_STATUS, 2, up ? 0 : 1); }
+    public void step(boolean up) { userCommands++; write(MSG_STATUS, 2, up ? 0 : 1); }
     /** Scan without storing presets (1025,0,0 would AUTO-STORE and overwrite presets). */
     public void browseScan() { write(MSG_STATUS, 3, 0); }
-    public void setBand(int b) { write(MSG_STATUS, 5, b); }
-    public void gotoPreset(int idx) { write(MSG_PRESET, idx, band); }
+    public void setBand(int b) { userCommands++; write(MSG_STATUS, 5, b); }
+    public void gotoPreset(int idx) { userCommands++; write(MSG_PRESET, idx, band); }
     /** Direct tune (as used by the stock app's frequency bar). Verified by {@link Tuner}. */
     public void directTune(int raw) { write(MSG_PRESET, 255, raw); }
 
@@ -187,6 +226,11 @@ public final class RadioCore {
                 break;
             case MSG_RT:
                 rangeInfo = "a1=" + m.arg1 + " a2=" + m.arg2 + (obj.isEmpty() ? "" : " " + obj);
+                // If the two args look like FM band limits, use them for scanning.
+                if (m.arg1 >= 6000 && m.arg1 <= 9500 && m.arg2 >= 9900 && m.arg2 <= 11000) {
+                    fmMin = m.arg1;
+                    fmMax = m.arg2;
+                }
                 break;
             case MSG_RDS: {
                 rdsFlags = m.arg1 & 0xFFFF;

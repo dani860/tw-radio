@@ -235,7 +235,8 @@ public final class Controller implements RadioCore.Listener {
         if (scanning || core.freq != learnFreq) return;
         if (!Store.normalize(core.ps).equals(Store.normalize(learnPs)) || core.pi != learnPi) return;
         if (learnPi == 0 && learnPs.isEmpty()) return;
-        store.observe(learnFreq, learnPs, learnPi, core.isAm());
+        Store.Station st = store.observe(learnFreq, learnPs, learnPi, core.isAm());
+        if (!st.id.equals(store.currentStationId)) { store.currentStationId = st.id; store.save(); }
         changed();
     };
 
@@ -257,6 +258,22 @@ public final class Controller implements RadioCore.Listener {
 
     @Override
     public void onLog(String line) { }
+
+    // ================= auto-resume =================
+
+    /**
+     * After start-up: if nothing has been tuned yet and the radio is not on the
+     * last station that was playing, tune back to it (without taking the audio
+     * from whatever source is active).
+     */
+    public void resumeLast() {
+        if (!store.autoResume || gen != 0 || core.userCommands != 0 || !core.connected) return;
+        Store.Station st = store.currentStationId == null ? null : store.stations.get(store.currentStationId);
+        if (st == null || st.freqs.isEmpty() || core.freq <= 0) return;
+        if (st.find(core.freq) != null) { core.log("resume: already on " + st.label()); return; }
+        core.log("resume: back to " + st.label());
+        tuneTo(st.bestFreq(), null);
+    }
 
     // ================= steering wheel =================
 
@@ -307,7 +324,7 @@ public final class Controller implements RadioCore.Listener {
         core.takeAudio();
         setStatus("סריקה: עובר לתחילת התחום…");
         final boolean am = core.isAm();
-        tuneTo(am ? 522 : 8750, ok -> {
+        tuneTo(am ? 522 : (core.fmMin > 0 ? core.fmMin : 8750), ok -> {
             if (g + 1 != gen && g != gen) return;
             scanPrev = core.freq;
             scanning = true;

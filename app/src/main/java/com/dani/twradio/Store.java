@@ -16,10 +16,22 @@ import java.util.Map;
 /**
  * Persistent data: the station directory (one entry per real station, merged
  * across all the frequencies it is heard on) and the user's preset lists.
+ *
+ * Merging: by RDS PI when the radio sends one, otherwise by station name.
+ * A frequency that already belongs to a named station keeps belonging to it
+ * when a different name shows up on it: that name becomes an alias (stations
+ * that rotate their name text would otherwise split into many entries).
+ * Manual merge and split fix whatever the automatic rules get wrong.
  */
 public final class Store {
 
     public static final int SLOTS = 12;
+
+    /** Colours offered for stations (also the automatic ones). */
+    public static final int[] PALETTE = {
+            0xFF35E0FF, 0xFFFFB547, 0xFFFF5C9A, 0xFF9B7BFF,
+            0xFF3DFFA8, 0xFF4F8BFF, 0xFFFF7A45, 0xFFE6E04A
+    };
 
     // ---------------- model ----------------
 
@@ -36,6 +48,8 @@ public final class Store {
         public String customName = "";
         public int pi;
         public boolean am;
+        public int color = 0;  // 0 = automatic
+        public final List<String> aliases = new ArrayList<>();
         public final List<Freq> freqs = new ArrayList<>();
 
         public String label() {
@@ -44,9 +58,18 @@ public final class Store {
             return freqs.isEmpty() ? "?" : RadioCore.formatFreq(freqs.get(0).raw);
         }
 
+        public int colorValue() {
+            if (color != 0) return color;
+            return PALETTE[Math.abs(id == null ? 0 : id.hashCode()) % PALETTE.length];
+        }
+
         public Freq find(int raw) {
             for (Freq f : freqs) if (f.raw == raw) return f;
             return null;
+        }
+
+        public boolean knowsName(String n) {
+            return name.equals(n) || aliases.contains(n);
         }
 
         /** Frequencies ordered best-first. */
@@ -79,7 +102,10 @@ public final class Store {
     public int activeList = 0;
     public boolean autoFollow = false;
     public boolean wheelControl = true;
-    public int directTuneWorks = -1; // -1 unknown, 0 no, 1 yes
+    public boolean autoResume = true;     // after start-up / wake: tune back to the last station
+    public String theme = "future";       // "future" or "classic"
+    public int directTuneWorks = -1;      // -1 unknown, 0 no, 1 yes
+    public int stepRaw = 0;               // measured tuning step (raw units), 0 = unknown
     public String currentStationId = null;
 
     private final SharedPreferences prefs;
@@ -92,9 +118,16 @@ public final class Store {
 
     private Store(Context c) {
         prefs = c.getSharedPreferences("radio", Context.MODE_PRIVATE);
-        load();
-        if (lists.isEmpty()) lists.add(new PresetList("רשימה 1"));
-        if (activeList >= lists.size()) activeList = 0;
+        String s = prefs.getString("data", null);
+        if (s != null) {
+            try { fromJson(s); } catch (Exception ignored) { }
+        }
+        fixUp();
+    }
+
+    private void fixUp() {
+        if (lists.isEmpty()) lists.add(new PresetList("מועדפים"));
+        if (activeList < 0 || activeList >= lists.size()) activeList = 0;
     }
 
     public PresetList active() { return lists.get(activeList); }
@@ -108,13 +141,28 @@ public final class Store {
 
     /**
      * Records that {@code raw} carries a station with the given RDS name / PI.
-     * Stations are merged by PI first, then by name. Returns the station.
+     * Returns the station it was filed under.
      */
     public Station observe(int raw, String ps, int pi, boolean am) {
         String name = normalize(ps);
         Station st = null;
         if (pi != 0) st = byPi(pi);
         if (st == null && !name.isEmpty()) st = byName(name);
+
+        // No PI and an unknown name on a frequency that already has a named
+        // station: keep the station, remember the name as an alias.
+        if (st == null && pi == 0 && !name.isEmpty()) {
+            Station owner = byFreq(raw);
+            if (owner != null && owner.hasRds()) {
+                if (!owner.knowsName(name) && owner.aliases.size() < 20) owner.aliases.add(name);
+                Freq f = owner.find(raw);
+                f.score = Math.min(20, f.score + 1);
+                f.lastOk = System.currentTimeMillis();
+                save();
+                return owner;
+            }
+        }
+
         if (st == null) {
             // Frequency already known without RDS? upgrade it.
             Station bare = stations.get("F:" + raw);
@@ -138,7 +186,10 @@ public final class Store {
             st.id = newId;
         }
         if (pi != 0) st.pi = pi;
-        if (!name.isEmpty() && (st.name.isEmpty() || pi != 0)) st.name = name;
+        if (!name.isEmpty()) {
+            if (st.name.isEmpty()) st.name = name;
+            else if (!st.knowsName(name) && st.aliases.size() < 20) st.aliases.add(name);
+        }
 
         // A frequency belongs to one station only.
         for (Station o : new ArrayList<>(stations.values())) {
@@ -174,12 +225,42 @@ public final class Store {
 
     public Station byName(String name) {
         for (Station s : stations.values()) if (s.name.equals(name)) return s;
+        for (Station s : stations.values()) if (s.aliases.contains(name)) return s;
         return null;
     }
 
     public Station byFreq(int raw) {
         for (Station s : stations.values()) if (s.find(raw) != null) return s;
         return null;
+    }
+
+    // ---------------- manual editing ----------------
+
+    /** Moves everything of {@code other} into {@code keep} and removes {@code other}. */
+    public void merge(Station keep, Station other) {
+        if (keep == other) return;
+        for (Freq f : other.freqs) if (keep.find(f.raw) == null) keep.freqs.add(f);
+        if (!other.name.isEmpty() && !keep.knowsName(other.name)) keep.aliases.add(other.name);
+        for (String a : other.aliases) if (!keep.knowsName(a)) keep.aliases.add(a);
+        if (keep.pi == 0) keep.pi = other.pi;
+        if (keep.customName.isEmpty()) keep.customName = other.customName;
+        stations.remove(other.id);
+        renameRefs(other.id, keep.id);
+        save();
+    }
+
+    /** Takes one frequency out of a station into a station of its own. */
+    public Station split(Station st, int raw) {
+        Freq f = st.find(raw);
+        if (f == null || st.freqs.size() < 2) return st;
+        st.freqs.remove(f);
+        Station n = new Station();
+        n.id = "F:" + raw;
+        n.am = st.am;
+        n.freqs.add(f);
+        stations.put(n.id, n);
+        save();
+        return n;
     }
 
     private void renameRefs(String from, String to) {
@@ -208,87 +289,127 @@ public final class Store {
 
     public void save() {
         try {
-            JSONObject root = new JSONObject();
-            JSONArray sa = new JSONArray();
-            for (Station s : stations.values()) {
-                JSONObject o = new JSONObject();
-                o.put("id", s.id);
-                o.put("name", s.name);
-                o.put("custom", s.customName);
-                o.put("pi", s.pi);
-                o.put("am", s.am);
-                JSONArray fa = new JSONArray();
-                for (Freq f : s.freqs) {
-                    JSONObject fo = new JSONObject();
-                    fo.put("r", f.raw);
-                    fo.put("s", f.score);
-                    fo.put("t", f.lastOk);
-                    fa.put(fo);
-                }
-                o.put("f", fa);
-                sa.put(o);
-            }
-            root.put("stations", sa);
-            JSONArray la = new JSONArray();
-            for (PresetList l : lists) {
-                JSONObject o = new JSONObject();
-                o.put("name", l.name);
-                JSONArray slots = new JSONArray();
-                for (String id : l.slots) slots.put(id == null ? "" : id);
-                o.put("slots", slots);
-                la.put(o);
-            }
-            root.put("lists", la);
-            root.put("active", activeList);
-            root.put("follow", autoFollow);
-            root.put("wheel", wheelControl);
-            root.put("direct", directTuneWorks);
-            root.put("current", currentStationId == null ? "" : currentStationId);
-            prefs.edit().putString("data", root.toString()).apply();
+            prefs.edit().putString("data", toJson()).apply();
         } catch (Exception ignored) { }
     }
 
-    private void load() {
-        String s = prefs.getString("data", null);
-        if (s == null) return;
-        try {
-            JSONObject root = new JSONObject(s);
-            JSONArray sa = root.optJSONArray("stations");
-            if (sa != null) for (int i = 0; i < sa.length(); i++) {
-                JSONObject o = sa.getJSONObject(i);
-                Station st = new Station();
-                st.id = o.getString("id");
-                st.name = o.optString("name", "");
-                st.customName = o.optString("custom", "");
-                st.pi = o.optInt("pi", 0);
-                st.am = o.optBoolean("am", false);
-                JSONArray fa = o.optJSONArray("f");
-                if (fa != null) for (int j = 0; j < fa.length(); j++) {
-                    JSONObject fo = fa.getJSONObject(j);
-                    Freq f = new Freq(fo.getInt("r"));
-                    f.score = fo.optInt("s", 0);
-                    f.lastOk = fo.optLong("t", 0);
-                    st.freqs.add(f);
-                }
-                stations.put(st.id, st);
+    public String toJson() throws Exception {
+        JSONObject root = new JSONObject();
+        root.put("format", "twradio-1");
+        JSONArray sa = new JSONArray();
+        for (Station s : stations.values()) {
+            JSONObject o = new JSONObject();
+            o.put("id", s.id);
+            o.put("name", s.name);
+            o.put("custom", s.customName);
+            o.put("pi", s.pi);
+            o.put("am", s.am);
+            o.put("color", s.color);
+            JSONArray al = new JSONArray();
+            for (String a : s.aliases) al.put(a);
+            o.put("aliases", al);
+            JSONArray fa = new JSONArray();
+            for (Freq f : s.freqs) {
+                JSONObject fo = new JSONObject();
+                fo.put("r", f.raw);
+                fo.put("s", f.score);
+                fo.put("t", f.lastOk);
+                fa.put(fo);
             }
-            JSONArray la = root.optJSONArray("lists");
-            if (la != null) for (int i = 0; i < la.length(); i++) {
-                JSONObject o = la.getJSONObject(i);
-                PresetList l = new PresetList(o.optString("name", "רשימה"));
-                JSONArray slots = o.optJSONArray("slots");
-                if (slots != null) for (int j = 0; j < Math.min(SLOTS, slots.length()); j++) {
-                    String id = slots.optString(j, "");
-                    l.slots[j] = id.isEmpty() ? null : id;
-                }
-                lists.add(l);
+            o.put("f", fa);
+            sa.put(o);
+        }
+        root.put("stations", sa);
+        JSONArray la = new JSONArray();
+        for (PresetList l : lists) {
+            JSONObject o = new JSONObject();
+            o.put("name", l.name);
+            JSONArray slots = new JSONArray();
+            for (String id : l.slots) slots.put(id == null ? "" : id);
+            o.put("slots", slots);
+            la.put(o);
+        }
+        root.put("lists", la);
+        root.put("active", activeList);
+        root.put("follow", autoFollow);
+        root.put("wheel", wheelControl);
+        root.put("resume", autoResume);
+        root.put("theme", theme);
+        root.put("direct", directTuneWorks);
+        root.put("step", stepRaw);
+        root.put("current", currentStationId == null ? "" : currentStationId);
+        return root.toString();
+    }
+
+    /** Replaces all data with a backup. Throws (and changes nothing) if it doesn't parse. */
+    public void restore(String json) throws Exception {
+        Store tmp = new Store(json);
+        stations.clear();
+        stations.putAll(tmp.stations);
+        lists.clear();
+        lists.addAll(tmp.lists);
+        activeList = tmp.activeList;
+        autoFollow = tmp.autoFollow;
+        wheelControl = tmp.wheelControl;
+        autoResume = tmp.autoResume;
+        theme = tmp.theme;
+        directTuneWorks = tmp.directTuneWorks;
+        stepRaw = tmp.stepRaw;
+        currentStationId = tmp.currentStationId;
+        fixUp();
+        save();
+    }
+
+    /** Parse-only instance used by {@link #restore}. */
+    private Store(String json) throws Exception {
+        prefs = null;
+        fromJson(json);
+        if (!new JSONObject(json).has("stations")) throw new Exception("not a TwRadio backup");
+    }
+
+    private void fromJson(String s) throws Exception {
+        JSONObject root = new JSONObject(s);
+        JSONArray sa = root.optJSONArray("stations");
+        if (sa != null) for (int i = 0; i < sa.length(); i++) {
+            JSONObject o = sa.getJSONObject(i);
+            Station st = new Station();
+            st.id = o.getString("id");
+            st.name = o.optString("name", "");
+            st.customName = o.optString("custom", "");
+            st.pi = o.optInt("pi", 0);
+            st.am = o.optBoolean("am", false);
+            st.color = o.optInt("color", 0);
+            JSONArray al = o.optJSONArray("aliases");
+            if (al != null) for (int j = 0; j < al.length(); j++) st.aliases.add(al.optString(j, ""));
+            JSONArray fa = o.optJSONArray("f");
+            if (fa != null) for (int j = 0; j < fa.length(); j++) {
+                JSONObject fo = fa.getJSONObject(j);
+                Freq f = new Freq(fo.getInt("r"));
+                f.score = fo.optInt("s", 0);
+                f.lastOk = fo.optLong("t", 0);
+                st.freqs.add(f);
             }
-            activeList = root.optInt("active", 0);
-            autoFollow = root.optBoolean("follow", false);
-            wheelControl = root.optBoolean("wheel", true);
-            directTuneWorks = root.optInt("direct", -1);
-            String cur = root.optString("current", "");
-            currentStationId = cur.isEmpty() ? null : cur;
-        } catch (Exception ignored) { }
+            stations.put(st.id, st);
+        }
+        JSONArray la = root.optJSONArray("lists");
+        if (la != null) for (int i = 0; i < la.length(); i++) {
+            JSONObject o = la.getJSONObject(i);
+            PresetList l = new PresetList(o.optString("name", "רשימה"));
+            JSONArray slots = o.optJSONArray("slots");
+            if (slots != null) for (int j = 0; j < Math.min(SLOTS, slots.length()); j++) {
+                String id = slots.optString(j, "");
+                l.slots[j] = id.isEmpty() ? null : id;
+            }
+            lists.add(l);
+        }
+        activeList = root.optInt("active", 0);
+        autoFollow = root.optBoolean("follow", false);
+        wheelControl = root.optBoolean("wheel", true);
+        autoResume = root.optBoolean("resume", true);
+        theme = root.optString("theme", "future");
+        directTuneWorks = root.optInt("direct", -1);
+        stepRaw = root.optInt("step", 0);
+        String cur = root.optString("current", "");
+        currentStationId = cur.isEmpty() ? null : cur;
     }
 }

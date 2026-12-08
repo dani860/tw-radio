@@ -6,30 +6,43 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * Saves the radio log (and the last diagnostics report) as a text file in
- * Download/TwRadio, where any file manager or a USB stick copy can reach it.
+ * Saves the radio log, diagnostics report and station backups as files in
+ * Download/TwRadio, where any file manager or a USB stick copy can reach them.
  */
 public final class LogExport {
 
     private LogExport() { }
 
-    /** Returns a human-readable location of the saved file. Throws on failure. */
+    /** Saves the log; returns a human-readable location of the file. Throws on failure. */
     public static String save(Context c, String diagReport) throws Exception {
         long now = System.currentTimeMillis();
         String name = String.format(Locale.US, "twradio-log-%tY%<tm%<td-%<tH%<tM%<tS.txt", now);
-        byte[] data = build(c, diagReport, now).getBytes(StandardCharsets.UTF_8);
+        return write(c, name, "text/plain", build(c, diagReport, now));
+    }
 
+    /** Saves a backup of all stations, lists and settings as JSON. */
+    public static String backup(Context c) throws Exception {
+        long now = System.currentTimeMillis();
+        String name = String.format(Locale.US, "twradio-backup-%tY%<tm%<td-%<tH%<tM.json", now);
+        return write(c, name, "application/json", Store.get(c).toJson());
+    }
+
+    /** Writes a text file into Download/TwRadio (or the app's own folder before Android 10). */
+    public static String write(Context c, String name, String mime, String text) throws Exception {
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
             v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/TwRadio");
             Uri uri = c.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             if (uri == null) throw new Exception("insert failed");
@@ -39,11 +52,26 @@ public final class LogExport {
             }
             return "Download/TwRadio/" + name;
         }
-        File dir = new File(c.getExternalFilesDir(null), "logs");
+        File dir = new File(c.getExternalFilesDir(null), "files");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("mkdir failed");
         File f = new File(dir, name);
         try (FileOutputStream os = new FileOutputStream(f)) { os.write(data); }
         return f.getAbsolutePath();
+    }
+
+    /** Reads a whole text file chosen by the user. */
+    public static String read(Context c, Uri uri) throws Exception {
+        try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new Exception("open failed");
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                if (bo.size() > 5_000_000) throw new Exception("file too large");
+            }
+            return new String(bo.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private static String build(Context c, String diagReport, long now) {

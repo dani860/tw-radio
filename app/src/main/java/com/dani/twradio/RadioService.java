@@ -30,8 +30,11 @@ public class RadioService extends Service {
                 .setOngoing(true)
                 .build();
         startForeground(1, n);
-        RadioCore.get().connect();
-        Controller.get(this);
+        RadioCore core = RadioCore.get();
+        core.connect();
+        core.startWatchdog();
+        Controller ctl = Controller.get(this);
+        core.post(ctl::resumeLast, 4000);
     }
 
     @Override

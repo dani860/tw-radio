@@ -23,23 +23,18 @@ import java.util.List;
 
 public class MainActivity extends Activity implements Controller.UiListener {
 
-    // palette
-    static final int BG_TOP = Color.rgb(14, 18, 28);
-    static final int BG_BOTTOM = Color.rgb(8, 10, 16);
-    static final int CARD = Color.rgb(26, 32, 46);
-    static final int CARD_HI = Color.rgb(36, 46, 66);
-    static final int ACCENT = Color.rgb(64, 170, 255);
-    static final int ACCENT2 = Color.rgb(0, 214, 170);
-    static final int TEXT = Color.WHITE;
-    static final int TEXT_DIM = Color.rgb(140, 152, 175);
-    static final int WARN = Color.rgb(255, 170, 60);
+    private static final int REQ_RESTORE = 7;
+
+    // palette, taken from the current theme
+    private Theme T;
+    private int BG_BOTTOM, CARD, CARD_HI, ACCENT, ACCENT2, TEXT, TEXT_DIM, WARN;
 
     private Controller ctl;
     private RadioCore core;
     private Store store;
 
     private TextView freqText, unitText, nameText, rtText, bandBadge, rdsBadge, statusText;
-    private LinearLayout altRow, listBar, grid;
+    private LinearLayout altRow, listBar, grid, nowCard;
     private TextView scanBtn;
     private boolean renderPending;
 
@@ -51,6 +46,27 @@ public class MainActivity extends Activity implements Controller.UiListener {
         core.connect();
         ctl = Controller.get(this);
         store = ctl.store;
+        applyTheme();
+        buildUi();
+        render();
+    }
+
+    private void applyTheme() {
+        T = Theme.byId(store.theme);
+        BG_BOTTOM = T.background[T.background.length - 1];
+        CARD = T.card;
+        CARD_HI = T.cardHi;
+        ACCENT = T.accent;
+        ACCENT2 = T.accent2;
+        TEXT = T.text;
+        TEXT_DIM = T.dim;
+        WARN = T.warn;
+    }
+
+    private void switchTheme(String id) {
+        store.theme = id;
+        store.save();
+        applyTheme();
         buildUi();
         render();
     }
@@ -89,8 +105,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{BG_TOP, BG_BOTTOM}));
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, T.background));
         root.setPadding(dp(14), dp(10), dp(14), dp(10));
 
         // ---- top: preset lists ----
@@ -115,7 +130,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
         now.setOrientation(LinearLayout.VERTICAL);
         now.setGravity(Gravity.CENTER_HORIZONTAL);
         now.setPadding(dp(16), dp(12), dp(16), dp(12));
-        now.setBackground(round(CARD, dp(22), 0));
+        now.setBackground(round(CARD, dp(T.radius), 0));
+        nowCard = now;
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -1, 1.05f);
         nlp.setMarginEnd(dp(12));
         mid.addView(now, nlp);
@@ -132,17 +148,24 @@ public class MainActivity extends Activity implements Controller.UiListener {
         LinearLayout freqRow = new LinearLayout(this);
         freqRow.setGravity(Gravity.CENTER | Gravity.BOTTOM);
         freqRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        freqText = text("---", 78, TEXT, true);
-        freqText.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        freqText = text("---", T.freqSize, TEXT, false);
+        freqText.setTypeface(T.freqFace);
         unitText = text("MHz", 20, TEXT_DIM, false);
-        unitText.setPadding(dp(6), 0, 0, dp(16));
+        unitText.setPadding(dp(6), 0, 0, dp(T.freqSize / 5));
         freqRow.addView(freqText);
         freqRow.addView(unitText);
-        now.addView(freqRow);
 
-        nameText = text("", 30, ACCENT, true);
+        nameText = text("", T.nameSize, ACCENT, false);
+        nameText.setTypeface(T.nameFace);
         nameText.setSingleLine(true);
-        now.addView(nameText);
+        nameText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (T.nameFirst) {
+            now.addView(nameText);
+            now.addView(freqRow);
+        } else {
+            now.addView(freqRow);
+            now.addView(nameText);
+        }
 
         rtText = text("", 14, TEXT_DIM, false);
         rtText.setSingleLine(true);
@@ -219,6 +242,16 @@ public class MainActivity extends Activity implements Controller.UiListener {
         }
         nameText.setText(name);
         rtText.setText(core.rt);
+        if (T.posterCards && cur != null) {
+            int c = cur.colorValue();
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Theme.shade(c, 0.55f), CARD, CARD});
+            g.setCornerRadius(dp(T.radius));
+            nowCard.setBackground(g);
+            if (core.connected) nameText.setTextColor(TEXT);
+        } else {
+            nowCard.setBackground(round(CARD, dp(T.radius), 0));
+        }
 
         // alternative frequencies of the current station
         altRow.removeAllViews();
@@ -294,19 +327,37 @@ public class MainActivity extends Activity implements Controller.UiListener {
         v.setOrientation(LinearLayout.VERTICAL);
         v.setGravity(Gravity.CENTER);
         v.setPadding(dp(6), dp(4), dp(6), dp(4));
-        v.setBackground(round(playing ? CARD_HI : CARD, dp(16), playing ? ACCENT2 : 0));
+        boolean poster = T.posterCards && st != null;
+        if (poster) {
+            int c = st.colorValue();
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{c, Theme.shade(c, 0.45f), Theme.shade(c, 0.18f)});
+            g.setCornerRadius(dp(T.radius - 4));
+            if (playing) g.setStroke(dp(3), Color.WHITE);
+            v.setBackground(g);
+        } else if (st == null && T.posterCards) {
+            v.setBackground(round(Color.TRANSPARENT, dp(T.radius - 4), Color.argb(90, 255, 255, 255)));
+        } else {
+            v.setBackground(round(playing ? CARD_HI : CARD, dp(T.radius - 2), playing ? ACCENT2 : 0));
+        }
 
-        TextView num = text(String.valueOf(slot + 1), 12, TEXT_DIM, false);
+        int sub = poster ? Color.argb(200, 255, 255, 255) : TEXT_DIM;
+        TextView num = text(String.valueOf(slot + 1), 12, sub, false);
         v.addView(num);
         if (st == null) {
             v.addView(text("+", 26, TEXT_DIM, false));
         } else {
-            TextView name = text(st.label(), 19, playing ? ACCENT2 : TEXT, true);
+            TextView name = text(st.label(), poster ? 22 : 19, poster ? Color.WHITE : playing ? ACCENT2 : TEXT, true);
+            if (poster) {
+                name.setTypeface(T.nameFace);
+                name.setShadowLayer(dp(4), 0, dp(1), Color.argb(120, 0, 0, 0));
+            }
             name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             v.addView(name);
             String f = RadioCore.formatFreq(st.bestFreq());
             if (st.freqs.size() > 1) f += "  •  " + st.freqs.size() + " תדרים";
-            v.addView(text(f, 13, TEXT_DIM, false));
+            v.addView(text(f, 13, sub, false));
         }
         v.setOnClickListener(x -> {
             if (st != null) ctl.playSlot(slot);
@@ -425,9 +476,12 @@ public class MainActivity extends Activity implements Controller.UiListener {
     }
 
     private void stationMenu(final Store.Station st) {
+        String title = st.label();
+        if (!st.aliases.isEmpty()) title += "  (גם: " + android.text.TextUtils.join(", ", st.aliases) + ")";
         new AlertDialog.Builder(this)
-                .setTitle(st.label())
-                .setItems(new String[]{"נגן (בתדר הטוב ביותר)", "הוסף לרשימה הנוכחית", "שנה שם", "מחק תחנה"}, (d, w) -> {
+                .setTitle(title)
+                .setItems(new String[]{"נגן (בתדר הטוב ביותר)", "הוסף לרשימה הנוכחית", "שנה שם", "מחק תחנה",
+                        "צבע", "מזג עם תחנה אחרת (אותה תחנה בשני שמות)", "הפרד תדר לתחנה נפרדת"}, (d, w) -> {
                     if (w == 0) ctl.play(st);
                     else if (w == 1) {
                         Store.PresetList l = store.active();
@@ -440,10 +494,60 @@ public class MainActivity extends Activity implements Controller.UiListener {
                         toastDialog("הרשימה מלאה. לחץ לחיצה ארוכה על כפתור כדי להחליף אותו.");
                     } else if (w == 2) {
                         askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); });
+                    } else if (w == 3) {
+                        new AlertDialog.Builder(this)
+                                .setMessage("למחוק את התחנה \"" + st.label() + "\"?")
+                                .setPositiveButton("מחק", (d2, w2) -> { store.deleteStation(st.id); render(); })
+                                .setNegativeButton("ביטול", null)
+                                .show();
+                    } else if (w == 4) {
+                        pickColor(st);
+                    } else if (w == 5) {
+                        mergeInto(st);
                     } else {
-                        store.deleteStation(st.id);
-                        render();
+                        splitFreq(st);
                     }
+                })
+                .show();
+    }
+
+    private void pickColor(final Store.Station st) {
+        String[] names = {"אוטומטי", "תכלת", "כתום", "ורוד", "סגול", "ירוק", "כחול", "אדום-כתום", "צהוב"};
+        new AlertDialog.Builder(this)
+                .setTitle("צבע ל" + st.label())
+                .setItems(names, (d, w) -> {
+                    st.color = w == 0 ? 0 : Store.PALETTE[w - 1];
+                    store.save();
+                    render();
+                })
+                .show();
+    }
+
+    private void mergeInto(final Store.Station st) {
+        final List<Store.Station> others = store.sortedStations();
+        others.remove(st);
+        if (others.isEmpty()) { toastDialog("אין תחנות אחרות למזג."); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("איזו תחנה היא בעצם " + st.label() + "?")
+                .setItems(describe(others), (d, w) -> {
+                    Store.Station o = others.get(w);
+                    store.merge(st, o);
+                    toastDialog("\"" + o.label() + "\" צורפה ל\"" + st.label() + "\". עכשיו יש לה " + st.freqs.size() + " תדרים.");
+                    render();
+                })
+                .show();
+    }
+
+    private void splitFreq(final Store.Station st) {
+        if (st.freqs.size() < 2) { toastDialog("לתחנה הזו יש תדר אחד בלבד."); return; }
+        final List<Store.Freq> fs = st.ranked();
+        String[] items = new String[fs.size()];
+        for (int i = 0; i < fs.size(); i++) items[i] = RadioCore.formatFreq(fs.get(i).raw);
+        new AlertDialog.Builder(this)
+                .setTitle("איזה תדר לא שייך ל" + st.label() + "?")
+                .setItems(items, (d, w) -> {
+                    store.split(st, fs.get(w).raw);
+                    render();
                 })
                 .show();
     }
@@ -451,25 +555,107 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private void showSettings() {
         String[] items = {
                 "מעבר אוטומטי לתדר חזק יותר של אותה תחנה (ניסיוני)",
-                "שליטה מההגה: הבא/הקודם עוברים בין הכפתורים ברשימה"
+                "שליטה מההגה: הבא/הקודם עוברים בין הכפתורים ברשימה",
+                "בהדלקה: להפעיל את הרדיו ברקע ולחזור לתחנה האחרונה"
         };
-        boolean[] checked = {store.autoFollow, store.wheelControl};
+        boolean[] checked = {store.autoFollow, store.wheelControl, store.autoResume};
         new AlertDialog.Builder(this)
                 .setTitle("הגדרות")
                 .setMultiChoiceItems(items, checked, (d, w, on) -> {
-                    if (w == 0) store.autoFollow = on; else store.wheelControl = on;
+                    if (w == 0) store.autoFollow = on;
+                    else if (w == 1) store.wheelControl = on;
+                    else store.autoResume = on;
                     store.save();
                 })
-                .setNeutralButton("מחק את כל התחנות שנלמדו", (d, w) ->
-                        new AlertDialog.Builder(this)
-                                .setMessage("למחוק את כל התחנות? הרשימות יתרוקנו.")
-                                .setPositiveButton("מחק", (d2, w2) -> {
-                                    for (String id : new ArrayList<>(store.stations.keySet())) store.deleteStation(id);
-                                    render();
-                                })
-                                .setNegativeButton("ביטול", null)
-                                .show())
+                .setNeutralButton("עוד…", (d, w) -> moreSettings())
                 .setPositiveButton("סגור", null)
+                .show();
+    }
+
+    private void moreSettings() {
+        String themeName = T.title;
+        String[] items = {
+                "ערכת נושא: " + themeName,
+                "גיבוי התחנות והרשימות לקובץ",
+                "שחזור מקובץ גיבוי",
+                "מחק את כל התחנות שנלמדו"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("עוד הגדרות")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) chooseTheme();
+                    else if (w == 1) doBackup();
+                    else if (w == 2) startRestore();
+                    else confirmDeleteAll();
+                })
+                .setPositiveButton("סגור", null)
+                .show();
+    }
+
+    private void chooseTheme() {
+        String[] names = new String[Theme.ALL.length];
+        for (int i = 0; i < names.length; i++) names[i] = Theme.ALL[i].title;
+        new AlertDialog.Builder(this)
+                .setTitle("ערכת נושא")
+                .setItems(names, (d, w) -> switchTheme(Theme.ALL[w].id))
+                .show();
+    }
+
+    private void doBackup() {
+        try {
+            toastDialog("הגיבוי נשמר בקובץ:\n" + LogExport.backup(this));
+        } catch (Exception e) {
+            toastDialog("הגיבוי נכשל: " + e);
+        }
+    }
+
+    private void startRestore() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQ_RESTORE);
+        } catch (Exception e) {
+            toastDialog("אין במכשיר חלון לבחירת קבצים: " + e);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_RESTORE || res != RESULT_OK || data == null || data.getData() == null) return;
+        final String json;
+        try {
+            json = LogExport.read(this, data.getData());
+        } catch (Exception e) {
+            toastDialog("לא הצלחתי לקרוא את הקובץ: " + e);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setMessage("לשחזר מהגיבוי? כל התחנות, הרשימות וההגדרות הנוכחיות יוחלפו.")
+                .setPositiveButton("שחזר", (d, w) -> {
+                    try {
+                        store.restore(json);
+                        applyTheme();
+                        buildUi();
+                        render();
+                        toastDialog("השחזור הושלם: " + store.stations.size() + " תחנות, " + store.lists.size() + " רשימות.");
+                    } catch (Exception e) {
+                        toastDialog("הקובץ אינו גיבוי תקין: " + e);
+                    }
+                })
+                .setNegativeButton("ביטול", null)
+                .show();
+    }
+
+    private void confirmDeleteAll() {
+        new AlertDialog.Builder(this)
+                .setMessage("למחוק את כל התחנות? הרשימות יתרוקנו. כדאי לגבות קודם.")
+                .setPositiveButton("מחק", (d2, w2) -> {
+                    for (String id : new ArrayList<>(store.stations.keySet())) store.deleteStation(id);
+                    render();
+                })
+                .setNegativeButton("ביטול", null)
                 .show();
     }
 
@@ -554,7 +740,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
         t.setTextSize(sp);
         t.setTextColor(color);
         t.setGravity(Gravity.CENTER);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        Typeface face = T != null ? T.bodyFace : Typeface.DEFAULT;
+        t.setTypeface(bold ? Typeface.create(face, Typeface.BOLD) : face);
         return t;
     }
 
@@ -573,7 +760,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     private TextView roundBtn(String s, Runnable r) {
         TextView t = text(s, 26, TEXT, false);
-        t.setBackground(round(CARD_HI, dp(32), 0));
+        t.setBackground(round(CARD_HI, dp(32), T.posterCards ? Color.argb(70, 255, 255, 255) : 0));
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(64));
         lp.setMargins(dp(8), 0, dp(8), 0);
