@@ -7,8 +7,11 @@ import android.os.SystemClock;
 import android.tw.john.TWUtil;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Single connection to the TopWay MCU radio (android.tw.john.TWUtil).
@@ -55,7 +58,11 @@ public final class RadioCore {
     public int pi = 0;            // RDS PI code (0 = none)
     public long lastFreqChange = 0;
     public long lastRdsTime = 0;  // last time PS/PI arrived for the current frequency
-    public int statusFlags = 0;
+    public int statusFlags = 0;   // 1025/0: 0x8 LOC/DX, 0x10 stereo, 0x80 scanning
+    public int rdsFlags = 0;      // 1028 low 16 bits: 0x2 TA on, 0x4 REG, 0x20 TA, 0x40 AF, 0x80 TP
+    public String rangeInfo = null; // last 1030 message (region, band limits, step), raw
+    /** How many messages of each id arrived since connect (for diagnostics). */
+    public final Map<Integer, Integer> msgCount = new TreeMap<>();
     public boolean connected = false;
     public String error = null;
 
@@ -149,10 +156,10 @@ public final class RadioCore {
     // ---------- incoming ----------
 
     private void onMessage(Message m) {
-        String obj = "";
-        if (m.obj instanceof String) obj = " \"" + m.obj + "\"";
-        else if (m.obj instanceof byte[]) obj = " bytes[" + ((byte[]) m.obj).length + "]";
-        log("< " + m.what + " a1=" + m.arg1 + " a2=" + m.arg2 + obj);
+        String obj = describe(m.obj);
+        log("< " + m.what + " a1=" + m.arg1 + " a2=" + m.arg2 + (obj.isEmpty() ? "" : " " + obj));
+        Integer n = msgCount.get(m.what);
+        msgCount.put(m.what, n == null ? 1 : n + 1);
 
         switch (m.what) {
             case MSG_STATUS:
@@ -178,7 +185,11 @@ public final class RadioCore {
             case MSG_RT_TEXT:
                 if (m.obj instanceof String) rt = ((String) m.obj).trim();
                 break;
+            case MSG_RT:
+                rangeInfo = "a1=" + m.arg1 + " a2=" + m.arg2 + (obj.isEmpty() ? "" : " " + obj);
+                break;
             case MSG_RDS: {
+                rdsFlags = m.arg1 & 0xFFFF;
                 int p = (m.arg1 >> 16) & 0xFFFF;
                 if (p != 0) {
                     pi = p;
@@ -210,6 +221,18 @@ public final class RadioCore {
     }
 
     // ---------- helpers ----------
+
+    /** Readable form of a message's obj, so unknown payloads show up in the log. */
+    static String describe(Object o) {
+        if (o == null) return "";
+        if (o instanceof String) return "\"" + o + "\"";
+        if (o instanceof byte[]) return "bytes" + Arrays.toString((byte[]) o);
+        if (o instanceof int[]) return "int" + Arrays.toString((int[]) o);
+        if (o instanceof short[]) return "short" + Arrays.toString((short[]) o);
+        if (o instanceof long[]) return "long" + Arrays.toString((long[]) o);
+        if (o instanceof Object[]) return "obj" + Arrays.deepToString((Object[]) o);
+        return o.getClass().getSimpleName() + "(" + o + ")";
+    }
 
     public static boolean isFmRaw(int raw) { return raw >= 6000; }
 

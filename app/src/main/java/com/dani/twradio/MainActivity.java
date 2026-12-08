@@ -190,6 +190,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
         bottom.addView(pill("הגדרות", this::showSettings));
         bottom.addView(space(dp(10)));
         bottom.addView(pill("יומן", this::showLog));
+        bottom.addView(space(dp(10)));
+        bottom.addView(pill("אבחון", () -> startActivity(new Intent(this, DiagActivity.class))));
         root.addView(bottom, new LinearLayout.LayoutParams(-1, dp(56)));
 
         setContentView(root);
@@ -481,7 +483,18 @@ public class MainActivity extends Activity implements Controller.UiListener {
         sv.addView(t);
         sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
         new AlertDialog.Builder(this).setTitle("יומן תקשורת עם הרדיו").setView(sv)
+                .setNeutralButton("שמור לקובץ", (d, w) -> exportLog())
                 .setPositiveButton("סגור", null).show();
+    }
+
+    private void exportLog() {
+        Diagnostics last = DiagActivity.diag;
+        try {
+            String where = LogExport.save(this, last != null && last.startedAt > 0 ? last.report() : null);
+            toastDialog("היומן נשמר בקובץ:\n" + where);
+        } catch (Exception e) {
+            toastDialog("שמירת היומן נכשלה: " + e);
+        }
     }
 
     private void askFrequency() {
