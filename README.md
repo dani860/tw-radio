@@ -4,7 +4,7 @@
 
 ## בנייה
 כל דחיפה (push) מפעילה את GitHub Actions, שבונה APK.
-ההורדה: לשונית **Actions** ← הריצה האחרונה ← **Artifacts** ← `TwRadio-apk`.
+הורדה ישירה: https://github.com/dani860/tw-radio/releases/latest/download/TwRadio.apk
 
 ## פקודות ידועות (write)
 | פעולה | פקודה |
