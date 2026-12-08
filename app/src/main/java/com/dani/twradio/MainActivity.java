@@ -38,7 +38,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private RadioCore core;
     private Store store;
 
-    private TextView freqText, unitText, nameText, bandBadge, rdsBadge, statusText;
+    private TextView freqText, unitText, nameText, rtText, bandBadge, rdsBadge, statusText;
     private LinearLayout altRow, listBar, grid;
     private TextView scanBtn;
     private boolean renderPending;
@@ -144,6 +144,11 @@ public class MainActivity extends Activity implements Controller.UiListener {
         nameText.setSingleLine(true);
         now.addView(nameText);
 
+        rtText = text("", 14, TEXT_DIM, false);
+        rtText.setSingleLine(true);
+        rtText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        now.addView(rtText);
+
         altRow = new LinearLayout(this);
         altRow.setGravity(Gravity.CENTER);
         altRow.setPadding(0, dp(6), 0, dp(6));
@@ -211,6 +216,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             nameText.setTextColor(ACCENT);
         }
         nameText.setText(name);
+        rtText.setText(core.rt);
 
         // alternative frequencies of the current station
         altRow.removeAllViews();

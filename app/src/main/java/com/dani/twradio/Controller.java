@@ -266,8 +266,8 @@ public final class Controller implements RadioCore.Listener {
         switch (code) {
             case 3: stepList(true); return true;   // next
             case 4: stepList(false); return true;  // previous
-            case 9: core.seek(false); return true; // long press back
-            case 10: core.seek(true); return true; // long press forward
+            case 9: core.seek(true); return true;   // as stock app: 9 = seek up
+            case 10: core.seek(false); return true; // 10 = seek down
         }
         return false;
     }

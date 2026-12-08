@@ -20,7 +20,7 @@ public final class RadioCore {
     static final int MSG_STATUS = 1025;   // 0x0401
     static final int MSG_PRESET = 1026;   // 0x0402
     static final int MSG_RDS = 1028;      // 0x0404 (flags, PI in high 16 bits of arg1)
-    static final int MSG_PS = 1029;       // 0x0405 station name
+    static final int MSG_RT_TEXT = 1029;  // 0x0405 RDS radiotext (NOT the station name)
     static final int MSG_RT = 1030;       // 0x0406
     static final int MSG_SOURCE = 40448;  // 0x9E00
     static final int MSG_KEY = 40449;     // 0x9E01 steering / panel keys
@@ -50,7 +50,8 @@ public final class RadioCore {
     public int band = 0;          // 0=FM1 1=FM2 2=AM (as reported by MCU)
     public int freq = 0;          // raw unit from MCU (FM: 10 kHz, e.g. 10230 = 102.30 MHz)
     public int preset = -1;
-    public String ps = "";        // RDS station name
+    public String ps = "";        // RDS station name (PS)
+    public String rt = "";        // RDS radiotext (changing text, msg 1029)
     public int pi = 0;            // RDS PI code (0 = none)
     public long lastFreqChange = 0;
     public long lastRdsTime = 0;  // last time PS/PI arrived for the current frequency
@@ -85,6 +86,10 @@ public final class RadioCore {
             connected = true;
             error = null;
             log("connected to TWUtil");
+            // ask the MCU for the full current state
+            tw.write(MSG_STATUS, 255);
+            tw.write(MSG_RDS, 255);
+            tw.write(1030, 0);
         } catch (Throwable t) {
             tw = null;
             connected = false;
@@ -128,8 +133,12 @@ public final class RadioCore {
 
     public void takeAudio() { write(MSG_SOURCE, 1); }
     public void setForeground(boolean fg) { write(MSG_ACTIVITY, 192, fg ? 1 : 0); }
-    public void seek(boolean up) { write(MSG_STATUS, 1, up ? 1 : 0); }
-    public void step(boolean up) { write(MSG_STATUS, 2, up ? 1 : 0); }
+    /** Verified: 1025,1,0 = seek up, 1025,1,1 = seek down. */
+    public void seek(boolean up) { write(MSG_STATUS, 1, up ? 0 : 1); }
+    /** Verified: 1025,2,0 = step up, 1025,2,1 = step down. */
+    public void step(boolean up) { write(MSG_STATUS, 2, up ? 0 : 1); }
+    /** Scan without storing presets (1025,0,0 would AUTO-STORE and overwrite presets). */
+    public void browseScan() { write(MSG_STATUS, 3, 0); }
     public void setBand(int b) { write(MSG_STATUS, 5, b); }
     public void gotoPreset(int idx) { write(MSG_PRESET, idx, band); }
     /** Direct tune (as used by the stock app's frequency bar). Verified by {@link Tuner}. */
@@ -155,6 +164,7 @@ public final class RadioCore {
                             freq = m.arg2;
                             lastFreqChange = SystemClock.elapsedRealtime();
                             ps = "";
+                            rt = "";
                             pi = 0;
                             lastRdsTime = 0;
                         }
@@ -165,8 +175,8 @@ public final class RadioCore {
                     case 4: preset = m.arg2; break;
                 }
                 break;
-            case MSG_PS:
-                if (m.obj instanceof String) setPs((String) m.obj);
+            case MSG_RT_TEXT:
+                if (m.obj instanceof String) rt = ((String) m.obj).trim();
                 break;
             case MSG_RDS: {
                 int p = (m.arg1 >> 16) & 0xFFFF;
@@ -174,6 +184,8 @@ public final class RadioCore {
                     pi = p;
                     lastRdsTime = SystemClock.elapsedRealtime();
                 }
+                // some firmwares send the PS name with this message
+                if (m.obj instanceof String && !((String) m.obj).trim().isEmpty()) setPs((String) m.obj);
                 break;
             }
             case MSG_KEY: {
