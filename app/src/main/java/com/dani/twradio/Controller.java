@@ -29,7 +29,7 @@ public final class Controller implements RadioCore.Listener {
     }
 
     public final RadioCore core = RadioCore.get();
-    public final Store store;
+    public Store store;
     private final List<UiListener> ui = new ArrayList<>();
 
     private int gen = 0;            // bumps to cancel any running operation
