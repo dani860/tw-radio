@@ -1,0 +1,223 @@
+package com.dani.twradio;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Message;
+import android.os.SystemClock;
+import android.tw.john.TWUtil;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Single connection to the TopWay MCU radio (android.tw.john.TWUtil).
+ * Message IDs and command codes were taken from the stock com.tw.radio app.
+ */
+public final class RadioCore {
+
+    // ---- message ids ----
+    static final int MSG_STATUS = 1025;   // 0x0401
+    static final int MSG_PRESET = 1026;   // 0x0402
+    static final int MSG_RDS = 1028;      // 0x0404 (flags, PI in high 16 bits of arg1)
+    static final int MSG_PS = 1029;       // 0x0405 station name
+    static final int MSG_RT = 1030;       // 0x0406
+    static final int MSG_SOURCE = 40448;  // 0x9E00
+    static final int MSG_KEY = 40449;     // 0x9E01 steering / panel keys
+    static final int MSG_ACTIVITY = 40465;// 0x9E11
+
+    private static final short[] IDS = {
+            265, 266, 274, 513, 515, 769,
+            1025, 1026, 1028, 1029, 1030,
+            (short) 40448, (short) 40449
+    };
+
+    public interface Listener {
+        void onRadioChanged();
+        void onLog(String line);
+        /** Steering-wheel / panel key. Return true if handled. */
+        boolean onKey(int code);
+    }
+
+    private static RadioCore instance;
+
+    public static synchronized RadioCore get() {
+        if (instance == null) instance = new RadioCore();
+        return instance;
+    }
+
+    // ---- state ----
+    public int band = 0;          // 0=FM1 1=FM2 2=AM (as reported by MCU)
+    public int freq = 0;          // raw unit from MCU (FM: 10 kHz, e.g. 10230 = 102.30 MHz)
+    public int preset = -1;
+    public String ps = "";        // RDS station name
+    public int pi = 0;            // RDS PI code (0 = none)
+    public long lastFreqChange = 0;
+    public long lastRdsTime = 0;  // last time PS/PI arrived for the current frequency
+    public int statusFlags = 0;
+    public boolean connected = false;
+    public String error = null;
+
+    private TWUtil tw;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final List<Listener> listeners = new ArrayList<>();
+    private final StringBuilder log = new StringBuilder();
+
+    private final Handler mcuHandler = new Handler(Looper.getMainLooper()) {
+        @Override
+        public void handleMessage(Message m) {
+            onMessage(m);
+        }
+    };
+
+    private RadioCore() { }
+
+    // ---------- connection ----------
+
+    public synchronized void connect() {
+        if (tw != null) return;
+        try {
+            tw = new TWUtil(1);
+            int r = tw.open(IDS);
+            if (r != 0) log("open() returned " + r);
+            tw.start();
+            tw.addHandler("TwRadioApp", mcuHandler);
+            connected = true;
+            error = null;
+            log("connected to TWUtil");
+        } catch (Throwable t) {
+            tw = null;
+            connected = false;
+            error = String.valueOf(t);
+            log("TWUtil error: " + t);
+        }
+        notifyChanged();
+    }
+
+    public synchronized void disconnect() {
+        if (tw == null) return;
+        try {
+            tw.removeHandler("TwRadioApp");
+            tw.stop();
+            tw.close();
+        } catch (Throwable ignored) { }
+        tw = null;
+        connected = false;
+    }
+
+    public void addListener(Listener l) { if (!listeners.contains(l)) listeners.add(l); }
+    public void removeListener(Listener l) { listeners.remove(l); }
+
+    // ---------- commands ----------
+
+    public void write(int what, int a1, int a2) {
+        if (tw == null) { log("not connected"); return; }
+        try {
+            tw.write(what, a1, a2);
+            log("> " + what + "," + a1 + "," + a2);
+        } catch (Throwable t) { log("write error " + t); }
+    }
+
+    public void write(int what, int a1) {
+        if (tw == null) { log("not connected"); return; }
+        try {
+            tw.write(what, a1);
+            log("> " + what + "," + a1);
+        } catch (Throwable t) { log("write error " + t); }
+    }
+
+    public void takeAudio() { write(MSG_SOURCE, 1); }
+    public void setForeground(boolean fg) { write(MSG_ACTIVITY, 192, fg ? 1 : 0); }
+    public void seek(boolean up) { write(MSG_STATUS, 1, up ? 1 : 0); }
+    public void step(boolean up) { write(MSG_STATUS, 2, up ? 1 : 0); }
+    public void setBand(int b) { write(MSG_STATUS, 5, b); }
+    public void gotoPreset(int idx) { write(MSG_PRESET, idx, band); }
+    /** Direct tune (as used by the stock app's frequency bar). Verified by {@link Tuner}. */
+    public void directTune(int raw) { write(MSG_PRESET, 255, raw); }
+
+    public boolean isAm() { return band == 2; }
+
+    // ---------- incoming ----------
+
+    private void onMessage(Message m) {
+        String obj = "";
+        if (m.obj instanceof String) obj = " \"" + m.obj + "\"";
+        else if (m.obj instanceof byte[]) obj = " bytes[" + ((byte[]) m.obj).length + "]";
+        log("< " + m.what + " a1=" + m.arg1 + " a2=" + m.arg2 + obj);
+
+        switch (m.what) {
+            case MSG_STATUS:
+                switch (m.arg1) {
+                    case 0: statusFlags = m.arg2; break;
+                    case 1: band = m.arg2; break;
+                    case 2:
+                        if (m.arg2 != freq) {
+                            freq = m.arg2;
+                            lastFreqChange = SystemClock.elapsedRealtime();
+                            ps = "";
+                            pi = 0;
+                            lastRdsTime = 0;
+                        }
+                        if (m.obj instanceof String && !((String) m.obj).trim().isEmpty()) {
+                            setPs((String) m.obj);
+                        }
+                        break;
+                    case 4: preset = m.arg2; break;
+                }
+                break;
+            case MSG_PS:
+                if (m.obj instanceof String) setPs((String) m.obj);
+                break;
+            case MSG_RDS: {
+                int p = (m.arg1 >> 16) & 0xFFFF;
+                if (p != 0) {
+                    pi = p;
+                    lastRdsTime = SystemClock.elapsedRealtime();
+                }
+                break;
+            }
+            case MSG_KEY: {
+                boolean handled = false;
+                for (Listener l : new ArrayList<>(listeners)) handled |= l.onKey(m.arg1);
+                if (!handled) log("key " + m.arg1 + " not handled");
+                break;
+            }
+        }
+        notifyChanged();
+    }
+
+    private void setPs(String s) {
+        String t = s.trim();
+        if (t.isEmpty()) return;
+        ps = t;
+        lastRdsTime = SystemClock.elapsedRealtime();
+    }
+
+    private void notifyChanged() {
+        for (Listener l : new ArrayList<>(listeners)) l.onRadioChanged();
+    }
+
+    // ---------- helpers ----------
+
+    public static boolean isFmRaw(int raw) { return raw >= 6000; }
+
+    public static String formatFreq(int raw) {
+        if (raw <= 0) return "---";
+        if (isFmRaw(raw)) return String.format(Locale.US, "%.1f", raw / 100.0);
+        return String.valueOf(raw);
+    }
+
+    public static String unit(int raw) { return isFmRaw(raw) ? "MHz" : "kHz"; }
+
+    public void log(String s) {
+        String line = String.format(Locale.US, "%tT %s", System.currentTimeMillis(), s);
+        log.append(line).append('\n');
+        if (log.length() > 30000) log.delete(0, log.length() - 20000);
+        for (Listener l : new ArrayList<>(listeners)) l.onLog(line);
+    }
+
+    public String getLog() { return log.toString(); }
+
+    public void post(Runnable r, long delay) { main.postDelayed(r, delay); }
+    public void cancel(Runnable r) { main.removeCallbacks(r); }
+}

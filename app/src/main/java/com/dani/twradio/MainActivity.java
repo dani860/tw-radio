@@ -1,246 +1,572 @@
 package com.dani.twradio;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.Message;
-import android.tw.john.TWUtil;
+import android.text.InputType;
 import android.view.Gravity;
-import android.widget.Button;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 
-/**
- * Test app for the TopWay (TS10) radio.
- * Talks to the MCU through android.tw.john.TWUtil, using the same message
- * IDs the stock com.tw.radio app uses.
- */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements Controller.UiListener {
 
-    // Message IDs (taken from the stock radio app)
-    static final int MSG_RADIO_STATUS = 1025;   // 0x0401: commands / status
-    static final int MSG_RADIO_PRESET = 1026;   // 0x0402: go to preset / preset list
-    static final int MSG_RADIO_SETTING = 1028;  // 0x0404
-    static final int MSG_RADIO_PS = 1029;       // 0x0405: RDS station name
-    static final int MSG_RADIO_RT = 1030;       // 0x0406
-    static final int MSG_SOURCE = 40448;        // 0x9E00: audio source
-    static final int MSG_KEY = 40449;           // 0x9E01
-    static final int MSG_ACTIVITY = 40465;      // 0x9E11: activity state
+    // palette
+    static final int BG_TOP = Color.rgb(14, 18, 28);
+    static final int BG_BOTTOM = Color.rgb(8, 10, 16);
+    static final int CARD = Color.rgb(26, 32, 46);
+    static final int CARD_HI = Color.rgb(36, 46, 66);
+    static final int ACCENT = Color.rgb(64, 170, 255);
+    static final int ACCENT2 = Color.rgb(0, 214, 170);
+    static final int TEXT = Color.WHITE;
+    static final int TEXT_DIM = Color.rgb(140, 152, 175);
+    static final int WARN = Color.rgb(255, 170, 60);
 
-    private static final short[] IDS = {
-            265, 266, 274, 513, 515, 769,
-            1025, 1026, 1028, 1029, 1030,
-            (short) 40448, (short) 40449
-    };
+    private Controller ctl;
+    private RadioCore core;
+    private Store store;
 
-    private TWUtil tw;
-    private int band = 0;
-    private int preset = 0;
-
-    private TextView freqView, infoView, logView;
-    private ScrollView logScroll;
-    private final StringBuilder log = new StringBuilder();
-    private final SimpleDateFormat time = new SimpleDateFormat("HH:mm:ss", Locale.US);
-
-    private final Handler handler = new Handler(Looper.getMainLooper()) {
-        @Override
-        public void handleMessage(Message m) {
-            onRadioMessage(m);
-        }
-    };
+    private TextView freqText, unitText, nameText, bandBadge, rdsBadge, statusText;
+    private LinearLayout altRow, listBar, grid;
+    private TextView scanBtn;
+    private boolean renderPending;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        startForegroundService(new Intent(this, RadioService.class));
+        core = RadioCore.get();
+        core.connect();
+        ctl = Controller.get(this);
+        store = ctl.store;
         buildUi();
-        connect();
-    }
-
-    // ---------- connection ----------
-
-    private void connect() {
-        try {
-            tw = new TWUtil(1);
-            int r = tw.open(IDS);
-            if (r != 0) {
-                addLog("open() החזיר " + r + " - ייתכן שאפליקציה אחרת כבר מחזיקה את החיבור");
-            }
-            tw.start();
-            tw.addHandler("TwRadioTest", handler);
-            addLog("מחובר ל-TWUtil");
-        } catch (Throwable t) {
-            tw = null;
-            addLog("שגיאה בחיבור ל-TWUtil: " + t);
-        }
-    }
-
-    private void send(String label, int what, int a1, int a2) {
-        if (tw == null) { addLog("אין חיבור - " + label); return; }
-        try {
-            int r = tw.write(what, a1, a2);
-            addLog("שלחתי: " + label + "  [" + what + ", " + a1 + ", " + a2 + "] -> " + r);
-        } catch (Throwable t) {
-            addLog("שגיאה בשליחה: " + t);
-        }
-    }
-
-    private void send(String label, int what, int a1) {
-        if (tw == null) { addLog("אין חיבור - " + label); return; }
-        try {
-            int r = tw.write(what, a1);
-            addLog("שלחתי: " + label + "  [" + what + ", " + a1 + "] -> " + r);
-        } catch (Throwable t) {
-            addLog("שגיאה בשליחה: " + t);
-        }
+        render();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (tw != null) send("מצב פעיל", MSG_ACTIVITY, 192, 1);
+        ctl.addUi(this);
+        core.setForeground(true);
+        core.takeAudio();
+        render();
     }
 
     @Override
     protected void onPause() {
-        if (tw != null) send("מצב רקע", MSG_ACTIVITY, 192, 0);
+        ctl.removeUi(this);
+        core.setForeground(false);
         super.onPause();
     }
 
-    @Override
-    protected void onDestroy() {
-        if (tw != null) {
-            try {
-                tw.removeHandler("TwRadioTest");
-                tw.stop();
-                tw.close();
-            } catch (Throwable ignored) { }
-        }
-        super.onDestroy();
+    @Override public void onStateChanged() { scheduleRender(); }
+
+    @Override public void onStatus(String text) { scheduleRender(); }
+
+    private void scheduleRender() {
+        if (renderPending) return;
+        renderPending = true;
+        freqText.postDelayed(() -> { renderPending = false; render(); }, 120);
     }
 
-    // ---------- incoming ----------
-
-    private void onRadioMessage(Message m) {
-        String obj = "";
-        if (m.obj instanceof String) obj = " \"" + m.obj + "\"";
-        else if (m.obj instanceof byte[]) obj = " bytes[" + ((byte[]) m.obj).length + "]";
-        addLog("התקבל: what=" + m.what + " arg1=" + m.arg1 + " arg2=" + m.arg2 + obj);
-
-        if (m.what == MSG_RADIO_STATUS) {
-            switch (m.arg1) {
-                case 1: band = m.arg2; break;
-                case 2: freqView.setText(formatFreq(m.arg2)); break;
-                case 4: preset = Math.max(0, m.arg2); break;
-            }
-            updateInfo(null);
-        } else if (m.what == MSG_RADIO_PS && m.obj instanceof String) {
-            updateInfo((String) m.obj);
-        }
-    }
-
-    private String rdsName = "";
-
-    private void updateInfo(String ps) {
-        if (ps != null) rdsName = ps.trim();
-        String bandName = band == 2 ? "AM" : "FM" + (band + 1);
-        infoView.setText(bandName + "   תחנה " + (preset + 1) + "   " + rdsName);
-    }
-
-    /** Raw value is shown too, since the unit's frequency scale isn't confirmed yet. */
-    private String formatFreq(int raw) {
-        String nice;
-        if (raw >= 6000) nice = String.format(Locale.US, "%.2f MHz", raw / 100.0);
-        else nice = raw + " kHz";
-        return nice + "  (" + raw + ")";
-    }
-
-    // ---------- UI ----------
+    // =============================================================
+    // layout
+    // =============================================================
 
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setPadding(16, 16, 16, 16);
-        root.setBackgroundColor(Color.rgb(18, 22, 30));
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{BG_TOP, BG_BOTTOM}));
+        root.setPadding(dp(14), dp(10), dp(14), dp(10));
 
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        root.addView(left, new LinearLayout.LayoutParams(0, -1, 1f));
+        // ---- top: preset lists ----
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        listBar = new LinearLayout(this);
+        hs.addView(listBar);
+        top.addView(hs, new LinearLayout.LayoutParams(0, -2, 1f));
+        statusText = text("", 15, WARN, false);
+        top.addView(statusText);
+        root.addView(top, new LinearLayout.LayoutParams(-1, dp(52)));
 
-        freqView = new TextView(this);
-        freqView.setTextSize(42);
-        freqView.setTextColor(Color.WHITE);
-        freqView.setGravity(Gravity.CENTER);
-        freqView.setText("---");
-        left.addView(freqView);
+        // ---- middle ----
+        LinearLayout mid = new LinearLayout(this);
+        mid.setPadding(0, dp(8), 0, dp(8));
+        root.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        infoView = new TextView(this);
-        infoView.setTextSize(20);
-        infoView.setTextColor(Color.rgb(150, 200, 255));
-        infoView.setGravity(Gravity.CENTER);
-        left.addView(infoView);
+        // now playing card
+        LinearLayout now = new LinearLayout(this);
+        now.setOrientation(LinearLayout.VERTICAL);
+        now.setGravity(Gravity.CENTER_HORIZONTAL);
+        now.setPadding(dp(16), dp(12), dp(16), dp(12));
+        now.setBackground(round(CARD, dp(22), 0));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -1, 1.05f);
+        nlp.setMarginEnd(dp(12));
+        mid.addView(now, nlp);
 
-        left.addView(row(
-                btn("הפעל רדיו", () -> send("מקור = רדיו", MSG_SOURCE, 1)),
-                btn("החלף בנד", () -> send("בנד", MSG_RADIO_STATUS, 5, (band + 1) % 3))));
-        left.addView(row(
-                btn("◀◀ חיפוש", () -> send("חיפוש למטה", MSG_RADIO_STATUS, 1, 0)),
-                btn("חיפוש ▶▶", () -> send("חיפוש למעלה", MSG_RADIO_STATUS, 1, 1))));
-        left.addView(row(
-                btn("◀ צעד", () -> send("צעד למטה", MSG_RADIO_STATUS, 2, 0)),
-                btn("צעד ▶", () -> send("צעד למעלה", MSG_RADIO_STATUS, 2, 1))));
-        left.addView(row(
-                btn("תחנה קודמת", () -> { preset = Math.max(0, preset - 1);
-                    send("תחנה " + (preset + 1), MSG_RADIO_PRESET, preset, band); }),
-                btn("תחנה הבאה", () -> { preset = Math.min(5, preset + 1);
-                    send("תחנה " + (preset + 1), MSG_RADIO_PRESET, preset, band); })));
-        left.addView(row(
-                btn("סריקה", () -> send("סריקה", MSG_RADIO_STATUS, 0, 0)),
-                btn("נקה יומן", () -> { log.setLength(0); logView.setText(""); })));
+        LinearLayout badges = new LinearLayout(this);
+        badges.setGravity(Gravity.CENTER);
+        bandBadge = badge("FM", ACCENT);
+        rdsBadge = badge("RDS", ACCENT2);
+        badges.addView(bandBadge);
+        badges.addView(space(dp(8)));
+        badges.addView(rdsBadge);
+        now.addView(badges);
 
-        logScroll = new ScrollView(this);
-        logView = new TextView(this);
-        logView.setTextSize(12);
-        logView.setTextColor(Color.rgb(180, 230, 180));
-        logView.setTextDirection(TextView.TEXT_DIRECTION_LTR);
-        logScroll.addView(logView);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
-        lp.setMarginStart(16);
-        root.addView(logScroll, lp);
+        LinearLayout freqRow = new LinearLayout(this);
+        freqRow.setGravity(Gravity.CENTER | Gravity.BOTTOM);
+        freqRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        freqText = text("---", 78, TEXT, true);
+        freqText.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        unitText = text("MHz", 20, TEXT_DIM, false);
+        unitText.setPadding(dp(6), 0, 0, dp(16));
+        freqRow.addView(freqText);
+        freqRow.addView(unitText);
+        now.addView(freqRow);
+
+        nameText = text("", 30, ACCENT, true);
+        nameText.setSingleLine(true);
+        now.addView(nameText);
+
+        altRow = new LinearLayout(this);
+        altRow.setGravity(Gravity.CENTER);
+        altRow.setPadding(0, dp(6), 0, dp(6));
+        now.addView(altRow, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        LinearLayout ctrl = new LinearLayout(this);
+        ctrl.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        ctrl.setGravity(Gravity.CENTER);
+        ctrl.addView(roundBtn("⏮", () -> core.seek(false)));
+        ctrl.addView(roundBtn("◀", () -> core.step(false)));
+        ctrl.addView(roundBtn("▶", () -> core.step(true)));
+        ctrl.addView(roundBtn("⏭", () -> core.seek(true)));
+        now.addView(ctrl);
+
+        LinearLayout ctrl2 = new LinearLayout(this);
+        ctrl2.setGravity(Gravity.CENTER);
+        ctrl2.setPadding(0, dp(8), 0, 0);
+        ctrl2.addView(pill("בנד", () -> core.setBand((core.band + 1) % 3)));
+        ctrl2.addView(space(dp(10)));
+        ctrl2.addView(pill("הקלד תדר", this::askFrequency));
+        now.addView(ctrl2);
+
+        // preset grid
+        grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        mid.addView(grid, new LinearLayout.LayoutParams(0, -1, 1.45f));
+
+        // ---- bottom bar ----
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setGravity(Gravity.CENTER);
+        scanBtn = pill("סריקה חכמה", () -> {
+            if (ctl.scanning) ctl.cancelAll(); else ctl.startScan();
+            render();
+        });
+        bottom.addView(scanBtn);
+        bottom.addView(space(dp(10)));
+        bottom.addView(pill("כל התחנות", this::showDirectory));
+        bottom.addView(space(dp(10)));
+        bottom.addView(pill("הגדרות", this::showSettings));
+        bottom.addView(space(dp(10)));
+        bottom.addView(pill("יומן", this::showLog));
+        root.addView(bottom, new LinearLayout.LayoutParams(-1, dp(56)));
 
         setContentView(root);
-        updateInfo(null);
     }
 
-    private LinearLayout row(Button a, Button b) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
-        r.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
-        return r;
-    }
+    // =============================================================
+    // render
+    // =============================================================
 
-    private Button btn(String text, Runnable action) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setTextSize(18);
-        b.setAllCaps(false);
-        b.setOnClickListener(v -> action.run());
-        return b;
-    }
+    private void render() {
+        if (freqText == null) return;
+        Store.Station cur = ctl.currentStation();
 
-    private void addLog(String s) {
-        log.append(time.format(new Date())).append("  ").append(s).append('\n');
-        if (log.length() > 20000) log.delete(0, log.length() - 15000);
-        if (logView != null) {
-            logView.setText(log);
-            logScroll.post(() -> logScroll.fullScroll(ScrollView.FOCUS_DOWN));
+        freqText.setText(RadioCore.formatFreq(core.freq));
+        unitText.setText(core.freq > 0 ? RadioCore.unit(core.freq) : "");
+        bandBadge.setText(core.band == 2 ? "AM" : "FM" + (core.band + 1));
+        rdsBadge.setVisibility(core.pi != 0 || !core.ps.isEmpty() ? View.VISIBLE : View.INVISIBLE);
+
+        String name = cur != null ? cur.label() : core.ps;
+        if (!core.connected) {
+            name = "אין חיבור לרדיו";
+            nameText.setTextColor(WARN);
+        } else {
+            nameText.setTextColor(ACCENT);
         }
+        nameText.setText(name);
+
+        // alternative frequencies of the current station
+        altRow.removeAllViews();
+        if (cur != null && cur.freqs.size() > 1) {
+            TextView lbl = text("תדרים: ", 15, TEXT_DIM, false);
+            altRow.addView(lbl);
+            for (Store.Freq f : cur.ranked()) {
+                final int raw = f.raw;
+                boolean on = raw == core.freq;
+                TextView chip = text(RadioCore.formatFreq(raw), 16, on ? BG_BOTTOM : TEXT, on);
+                chip.setPadding(dp(12), dp(4), dp(12), dp(4));
+                chip.setBackground(round(on ? ACCENT2 : CARD_HI, dp(14), 0));
+                chip.setOnClickListener(v -> ctl.tuneTo(raw, null));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.setMarginStart(dp(6));
+                altRow.addView(chip, lp);
+            }
+        }
+
+        // status
+        statusText.setText(ctl.status);
+        scanBtn.setText(ctl.scanning ? "עצור סריקה" : "סריקה חכמה");
+
+        renderLists();
+        renderGrid(cur);
+    }
+
+    private void renderLists() {
+        listBar.removeAllViews();
+        for (int i = 0; i < store.lists.size(); i++) {
+            final int idx = i;
+            boolean on = i == store.activeList;
+            TextView chip = text(store.lists.get(i).name, 18, on ? BG_BOTTOM : TEXT, on);
+            chip.setPadding(dp(18), dp(6), dp(18), dp(6));
+            chip.setBackground(round(on ? ACCENT : CARD, dp(18), 0));
+            chip.setOnClickListener(v -> { store.activeList = idx; store.save(); render(); });
+            chip.setOnLongClickListener(v -> { listMenu(idx); return true; });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMarginEnd(dp(8));
+            listBar.addView(chip, lp);
+        }
+        TextView add = text("+ רשימה חדשה", 16, ACCENT, false);
+        add.setPadding(dp(14), dp(6), dp(14), dp(6));
+        add.setBackground(round(Color.TRANSPARENT, dp(18), ACCENT));
+        add.setOnClickListener(v -> askText("שם הרשימה החדשה", "רשימה " + (store.lists.size() + 1), s -> {
+            Store.PresetList l = new Store.PresetList(s);
+            store.lists.add(l);
+            store.activeList = store.lists.size() - 1;
+            store.save();
+            render();
+        }));
+        listBar.addView(add);
+    }
+
+    private void renderGrid(Store.Station cur) {
+        grid.removeAllViews();
+        Store.PresetList list = store.active();
+        for (int r = 0; r < 3; r++) {
+            LinearLayout row = new LinearLayout(this);
+            for (int c = 0; c < 4; c++) {
+                final int slot = r * 4 + c;
+                String id = list.slots[slot];
+                Store.Station st = id == null ? null : store.stations.get(id);
+                boolean playing = st != null && cur != null && st.id.equals(cur.id);
+                row.addView(slotView(slot, st, playing), cellParams());
+            }
+            grid.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
+        }
+    }
+
+    private View slotView(final int slot, final Store.Station st, boolean playing) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(dp(6), dp(4), dp(6), dp(4));
+        v.setBackground(round(playing ? CARD_HI : CARD, dp(16), playing ? ACCENT2 : 0));
+
+        TextView num = text(String.valueOf(slot + 1), 12, TEXT_DIM, false);
+        v.addView(num);
+        if (st == null) {
+            v.addView(text("+", 26, TEXT_DIM, false));
+        } else {
+            TextView name = text(st.label(), 19, playing ? ACCENT2 : TEXT, true);
+            name.setSingleLine(true);
+            v.addView(name);
+            String f = RadioCore.formatFreq(st.bestFreq());
+            if (st.freqs.size() > 1) f += "  •  " + st.freqs.size() + " תדרים";
+            v.addView(text(f, 13, TEXT_DIM, false));
+        }
+        v.setOnClickListener(x -> {
+            if (st != null) ctl.playSlot(slot);
+            else slotMenu(slot, null);
+        });
+        v.setOnLongClickListener(x -> { slotMenu(slot, st); return true; });
+        return v;
+    }
+
+    private LinearLayout.LayoutParams cellParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        return lp;
+    }
+
+    // =============================================================
+    // dialogs
+    // =============================================================
+
+    private void slotMenu(final int slot, final Store.Station st) {
+        List<String> items = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        if (core.freq > 0) {
+            items.add("שמור כאן את מה שמתנגן עכשיו (" + RadioCore.formatFreq(core.freq) + ")");
+            acts.add(() -> { ctl.saveCurrentTo(slot); render(); });
+        }
+        items.add("בחר תחנה מהרשימה המלאה");
+        acts.add(() -> pickStation(s -> {
+            store.active().slots[slot] = s.id;
+            store.save();
+            render();
+        }));
+        if (st != null) {
+            items.add("שנה שם");
+            acts.add(() -> askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); }));
+            items.add("נקה את הכפתור");
+            acts.add(() -> { store.active().slots[slot] = null; store.save(); render(); });
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("כפתור " + (slot + 1))
+                .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
+                .show();
+    }
+
+    private void listMenu(final int idx) {
+        final Store.PresetList l = store.lists.get(idx);
+        String[] items = store.lists.size() > 1
+                ? new String[]{"שנה שם", "שכפל", "מחק"} : new String[]{"שנה שם", "שכפל"};
+        new AlertDialog.Builder(this)
+                .setTitle(l.name)
+                .setItems(items, (d, w) -> {
+                    if (w == 0) askText("שם הרשימה", l.name, s -> { l.name = s; store.save(); render(); });
+                    else if (w == 1) {
+                        Store.PresetList c = new Store.PresetList(l.name + " (עותק)");
+                        System.arraycopy(l.slots, 0, c.slots, 0, Store.SLOTS);
+                        store.lists.add(c);
+                        store.activeList = store.lists.size() - 1;
+                        store.save();
+                        render();
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setMessage("למחוק את הרשימה \"" + l.name + "\"?")
+                                .setPositiveButton("מחק", (d2, w2) -> {
+                                    store.lists.remove(idx);
+                                    store.activeList = 0;
+                                    store.save();
+                                    render();
+                                })
+                                .setNegativeButton("ביטול", null)
+                                .show();
+                    }
+                })
+                .show();
+    }
+
+    interface StationPick { void picked(Store.Station s); }
+
+    private void pickStation(final StationPick cb) {
+        final List<Store.Station> all = store.sortedStations();
+        if (all.isEmpty()) {
+            toastDialog("עדיין אין תחנות. הפעל \"סריקה חכמה\" או האזן לתחנות כדי שיתווספו אוטומטית.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("בחר תחנה")
+                .setItems(describe(all), (d, w) -> cb.picked(all.get(w)))
+                .show();
+    }
+
+    private String[] describe(List<Store.Station> all) {
+        String[] names = new String[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            Store.Station s = all.get(i);
+            StringBuilder sb = new StringBuilder(s.label()).append("   —   ");
+            List<Store.Freq> r = s.ranked();
+            for (int j = 0; j < r.size(); j++) {
+                if (j > 0) sb.append(" · ");
+                sb.append(RadioCore.formatFreq(r.get(j).raw));
+            }
+            names[i] = sb.toString();
+        }
+        return names;
+    }
+
+    private void showDirectory() {
+        final List<Store.Station> all = store.sortedStations();
+        if (all.isEmpty()) {
+            toastDialog("עדיין אין תחנות. הפעל \"סריקה חכמה\" או האזן לתחנות כדי שיתווספו אוטומטית.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("כל התחנות (" + all.size() + ")  – כל תחנה מרוכזת עם כל התדרים שלה")
+                .setItems(describe(all), (d, w) -> stationMenu(all.get(w)))
+                .setNegativeButton("סגור", null)
+                .show();
+    }
+
+    private void stationMenu(final Store.Station st) {
+        new AlertDialog.Builder(this)
+                .setTitle(st.label())
+                .setItems(new String[]{"נגן (בתדר הטוב ביותר)", "הוסף לרשימה הנוכחית", "שנה שם", "מחק תחנה"}, (d, w) -> {
+                    if (w == 0) ctl.play(st);
+                    else if (w == 1) {
+                        Store.PresetList l = store.active();
+                        for (int i = 0; i < Store.SLOTS; i++) if (l.slots[i] == null) {
+                            l.slots[i] = st.id;
+                            store.save();
+                            render();
+                            return;
+                        }
+                        toastDialog("הרשימה מלאה. לחץ לחיצה ארוכה על כפתור כדי להחליף אותו.");
+                    } else if (w == 2) {
+                        askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); });
+                    } else {
+                        store.deleteStation(st.id);
+                        render();
+                    }
+                })
+                .show();
+    }
+
+    private void showSettings() {
+        String[] items = {
+                "מעבר אוטומטי לתדר חזק יותר של אותה תחנה (ניסיוני)",
+                "שליטה מההגה: הבא/הקודם עוברים בין הכפתורים ברשימה"
+        };
+        boolean[] checked = {store.autoFollow, store.wheelControl};
+        new AlertDialog.Builder(this)
+                .setTitle("הגדרות")
+                .setMultiChoiceItems(items, checked, (d, w, on) -> {
+                    if (w == 0) store.autoFollow = on; else store.wheelControl = on;
+                    store.save();
+                })
+                .setNeutralButton("מחק את כל התחנות שנלמדו", (d, w) ->
+                        new AlertDialog.Builder(this)
+                                .setMessage("למחוק את כל התחנות? הרשימות יתרוקנו.")
+                                .setPositiveButton("מחק", (d2, w2) -> {
+                                    for (String id : new ArrayList<>(store.stations.keySet())) store.deleteStation(id);
+                                    render();
+                                })
+                                .setNegativeButton("ביטול", null)
+                                .show())
+                .setPositiveButton("סגור", null)
+                .show();
+    }
+
+    private void showLog() {
+        ScrollView sv = new ScrollView(this);
+        TextView t = text(core.getLog(), 12, Color.rgb(170, 230, 170), false);
+        t.setGravity(Gravity.START);
+        t.setTextDirection(View.TEXT_DIRECTION_LTR);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(12), dp(12), dp(12), dp(12));
+        sv.addView(t);
+        sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
+        new AlertDialog.Builder(this).setTitle("יומן תקשורת עם הרדיו").setView(sv)
+                .setPositiveButton("סגור", null).show();
+    }
+
+    private void askFrequency() {
+        askText("הקלד תדר (למשל 102.3)", "", s -> {
+            try {
+                double v = Double.parseDouble(s.trim());
+                int raw = v < 200 ? (int) Math.round(v * 100) : (int) Math.round(v);
+                core.takeAudio();
+                ctl.tuneTo(raw, ok -> { if (!ok) toastDialog("לא הצלחתי להגיע לתדר " + s); });
+            } catch (NumberFormatException e) {
+                toastDialog("תדר לא תקין");
+            }
+        });
+    }
+
+    interface TextCb { void ok(String s); }
+
+    private void askText(String title, String initial, final TextCb cb) {
+        final EditText e = new EditText(this);
+        e.setText(initial);
+        e.setSelectAllOnFocus(true);
+        if (title.startsWith("הקלד תדר"))
+            e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(dp(20), dp(8), dp(20), 0);
+        f.addView(e);
+        new AlertDialog.Builder(this).setTitle(title).setView(f)
+                .setPositiveButton("אישור", (d, w) -> {
+                    String s = e.getText().toString().trim();
+                    if (!s.isEmpty()) cb.ok(s);
+                })
+                .setNegativeButton("ביטול", null)
+                .show();
+    }
+
+    private void toastDialog(String msg) {
+        new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("אישור", null).show();
+    }
+
+    // =============================================================
+    // view helpers
+    // =============================================================
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private static GradientDrawable round(int color, int radius, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radius);
+        if (stroke != 0) g.setStroke(3, stroke);
+        return g;
+    }
+
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private TextView badge(String s, int color) {
+        TextView t = text(s, 13, color, true);
+        t.setPadding(dp(10), dp(2), dp(10), dp(2));
+        t.setBackground(round(Color.TRANSPARENT, dp(10), color));
+        return t;
+    }
+
+    private View space(int w) {
+        View v = new View(this);
+        v.setLayoutParams(new ViewGroup.LayoutParams(w, 1));
+        return v;
+    }
+
+    private TextView roundBtn(String s, Runnable r) {
+        TextView t = text(s, 26, TEXT, false);
+        t.setBackground(round(CARD_HI, dp(32), 0));
+        t.setOnClickListener(v -> r.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(64));
+        lp.setMargins(dp(8), 0, dp(8), 0);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private TextView pill(String s, Runnable r) {
+        TextView t = text(s, 17, TEXT, false);
+        t.setPadding(dp(22), dp(8), dp(22), dp(8));
+        t.setBackground(round(CARD_HI, dp(22), 0));
+        t.setOnClickListener(v -> r.run());
+        return t;
     }
 }

@@ -1,0 +1,364 @@
+package com.dani.twradio;
+
+import android.content.Context;
+import android.os.SystemClock;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Radio logic on top of RadioCore: precise tuning with verification, playing a
+ * merged station on its best frequency, smart scan, background learning of
+ * stations, automatic frequency following and steering-wheel keys.
+ * Everything runs on the main thread via posted callbacks.
+ */
+public final class Controller implements RadioCore.Listener {
+
+    public interface Callback { void done(boolean ok); }
+
+    public interface UiListener {
+        void onStateChanged();
+        void onStatus(String text);
+    }
+
+    private static Controller instance;
+
+    public static synchronized Controller get(Context c) {
+        if (instance == null) instance = new Controller(c.getApplicationContext());
+        return instance;
+    }
+
+    public final RadioCore core = RadioCore.get();
+    public final Store store;
+    private final List<UiListener> ui = new ArrayList<>();
+
+    private int gen = 0;            // bumps to cancel any running operation
+    public boolean busy = false;
+    public boolean scanning = false;
+    public String status = "";
+
+    private Controller(Context c) {
+        store = Store.get(c);
+        core.addListener(this);
+        core.post(followTick, 3000);
+    }
+
+    public void addUi(UiListener l) { if (!ui.contains(l)) ui.add(l); }
+    public void removeUi(UiListener l) { ui.remove(l); }
+
+    private void changed() { for (UiListener l : new ArrayList<>(ui)) l.onStateChanged(); }
+
+    private void setStatus(String s) {
+        status = s;
+        for (UiListener l : new ArrayList<>(ui)) l.onStatus(s);
+    }
+
+    public void cancelAll() {
+        gen++;
+        busy = false;
+        scanning = false;
+        setStatus("");
+    }
+
+    // ================= tuning =================
+
+    /** Tunes to a raw frequency and reports whether the radio actually reached it. */
+    public void tuneTo(final int raw, final Callback cb) {
+        final int g = ++gen;
+        busy = true;
+        final boolean needAm = !RadioCore.isFmRaw(raw);
+        if (needAm != core.isAm()) {
+            core.setBand(needAm ? 2 : 0);
+            core.post(() -> { if (g == gen) directThenStep(raw, g, cb); }, 800);
+        } else {
+            directThenStep(raw, g, cb);
+        }
+    }
+
+    private void directThenStep(final int raw, final int g, final Callback cb) {
+        if (core.freq == raw) { finishTune(g, true, cb); return; }
+        if (store.directTuneWorks == 0) { stepTo(raw, g, 0, 0, cb); return; }
+        final int before = core.freq;
+        core.directTune(raw);
+        waitFor(() -> core.freq == raw, 1000, g, ok -> {
+            if (ok) {
+                if (store.directTuneWorks != 1) { store.directTuneWorks = 1; store.save(); }
+                finishTune(g, true, cb);
+            } else {
+                if (store.directTuneWorks == -1 && core.freq == before) {
+                    store.directTuneWorks = 0;
+                    store.save();
+                    core.log("direct tune not supported, using steps");
+                }
+                stepTo(raw, g, 0, 0, cb);
+            }
+        });
+    }
+
+    private void stepTo(final int raw, final int g, final int count, final int lastDir, final Callback cb) {
+        if (g != gen) return;
+        if (core.freq == raw) { finishTune(g, true, cb); return; }
+        final int dir = raw > core.freq ? 1 : -1;
+        if ((lastDir != 0 && dir != lastDir && count > 2) || count > 320) {
+            finishTune(g, false, cb); // overshot / off grid
+            return;
+        }
+        final int before = core.freq;
+        core.step(dir > 0);
+        waitFor(() -> core.freq != before, 700, g, ok -> stepTo(raw, g, count + 1, dir, cb));
+    }
+
+    private void finishTune(int g, boolean ok, Callback cb) {
+        if (g != gen) return;
+        busy = false;
+        changed();
+        if (cb != null) cb.done(ok);
+    }
+
+    interface Cond { boolean test(); }
+
+    /** Polls a condition every 100 ms until true or timeout. */
+    private void waitFor(final Cond c, final long timeout, final int g, final Callback cb) {
+        final long end = SystemClock.elapsedRealtime() + timeout;
+        Runnable r = new Runnable() {
+            @Override public void run() {
+                if (g != gen) return;
+                if (c.test()) { cb.done(true); return; }
+                if (SystemClock.elapsedRealtime() >= end) { cb.done(false); return; }
+                core.post(this, 100);
+            }
+        };
+        core.post(r, 100);
+    }
+
+    // ================= playing merged stations =================
+
+    public Store.Station currentStation() {
+        Store.Station s = store.byFreq(core.freq);
+        return s;
+    }
+
+    /** Plays a station, trying its frequencies best-first and confirming each with RDS. */
+    public void play(final Store.Station st) {
+        if (st == null || st.freqs.isEmpty()) return;
+        store.currentStationId = st.id;
+        store.save();
+        core.takeAudio();
+        final List<Store.Freq> cands = st.ranked();
+        setStatus("מכוון ל-" + st.label() + "…");
+        tryCandidate(st, cands, 0);
+    }
+
+    private void tryCandidate(final Store.Station st, final List<Store.Freq> cands, final int i) {
+        if (i >= cands.size()) {
+            // nothing confirmed: fall back to the best known frequency
+            tuneTo(cands.get(0).raw, ok -> setStatus(""));
+            return;
+        }
+        final int raw = cands.get(i).raw;
+        tuneTo(raw, ok -> {
+            if (!st.hasRds() || cands.size() == 1) { setStatus(""); return; }
+            final int g = gen;
+            busy = true;
+            waitFor(() -> matches(st), 3500, g, confirmed -> {
+                busy = false;
+                if (confirmed) {
+                    store.markGood(st, raw);
+                    setStatus("");
+                    changed();
+                } else {
+                    store.markBad(st, raw);
+                    core.log("no RDS match on " + raw + ", trying next");
+                    tryCandidate(st, cands, i + 1);
+                }
+            });
+        });
+    }
+
+    private boolean matches(Store.Station st) {
+        if (st.pi != 0 && core.pi == st.pi) return true;
+        return !st.name.isEmpty() && Store.normalize(core.ps).equals(st.name);
+    }
+
+    /** Switch the current station to its next-best frequency. */
+    public void nextFrequencyOfCurrent() {
+        Store.Station st = currentStation();
+        if (st == null || st.freqs.size() < 2) return;
+        List<Store.Freq> r = st.ranked();
+        int idx = 0;
+        for (int i = 0; i < r.size(); i++) if (r.get(i).raw == core.freq) idx = i;
+        tuneTo(r.get((idx + 1) % r.size()).raw, null);
+    }
+
+    // ================= preset lists =================
+
+    public void playSlot(int slot) {
+        String id = store.active().slots[slot];
+        if (id == null) return;
+        play(store.stations.get(id));
+    }
+
+    public void stepList(boolean forward) {
+        Store.PresetList l = store.active();
+        int cur = -1;
+        Store.Station now = currentStation();
+        for (int i = 0; i < Store.SLOTS; i++)
+            if (now != null && now.id.equals(l.slots[i])) cur = i;
+        for (int n = 1; n <= Store.SLOTS; n++) {
+            int i = ((cur + (forward ? n : -n)) % Store.SLOTS + Store.SLOTS) % Store.SLOTS;
+            if (l.slots[i] != null && store.stations.containsKey(l.slots[i])) {
+                playSlot(i);
+                return;
+            }
+        }
+        core.seek(forward); // empty list: behave like seek
+    }
+
+    /** Saves whatever is playing now into a slot of the active list. */
+    public Store.Station saveCurrentTo(int slot) {
+        if (core.freq <= 0) return null;
+        Store.Station st = currentStation();
+        if (st == null) st = store.observe(core.freq, core.ps, core.pi, core.isAm());
+        store.active().slots[slot] = st.id;
+        store.save();
+        changed();
+        return st;
+    }
+
+    // ================= background learning =================
+
+    private int learnFreq = 0;
+    private String learnPs = "";
+    private int learnPi = 0;
+
+    private final Runnable learn = () -> {
+        if (scanning || core.freq != learnFreq) return;
+        if (!Store.normalize(core.ps).equals(Store.normalize(learnPs)) || core.pi != learnPi) return;
+        if (learnPi == 0 && learnPs.isEmpty()) return;
+        store.observe(learnFreq, learnPs, learnPi, core.isAm());
+        changed();
+    };
+
+    @Override
+    public void onRadioChanged() {
+        if (!scanning && core.freq > 0 && (core.pi != 0 || !core.ps.isEmpty())) {
+            if (core.freq != learnFreq || core.pi != learnPi
+                    || !Store.normalize(core.ps).equals(Store.normalize(learnPs))) {
+                learnFreq = core.freq;
+                learnPs = core.ps;
+                learnPi = core.pi;
+                core.cancel(learn);
+                // PS must stay the same for 4 s (ignores scrolling / dynamic PS text)
+                core.post(learn, learnPi != 0 ? 1500 : 4000);
+            }
+        }
+        changed();
+    }
+
+    @Override
+    public void onLog(String line) { }
+
+    // ================= steering wheel =================
+
+    @Override
+    public boolean onKey(int code) {
+        if (!store.wheelControl) return false;
+        switch (code) {
+            case 3: stepList(true); return true;   // next
+            case 4: stepList(false); return true;  // previous
+            case 9: core.seek(false); return true; // long press back
+            case 10: core.seek(true); return true; // long press forward
+        }
+        return false;
+    }
+
+    // ================= automatic frequency following =================
+
+    private long lastFollow = 0;
+
+    private final Runnable followTick = new Runnable() {
+        @Override public void run() {
+            core.post(this, 3000);
+            if (!store.autoFollow || busy || scanning || core.freq <= 0) return;
+            Store.Station st = currentStation();
+            if (st == null || st.freqs.size() < 2 || !st.hasRds()) return;
+            long now = SystemClock.elapsedRealtime();
+            boolean rdsLost = now - Math.max(core.lastRdsTime, core.lastFreqChange) > 12000;
+            if (rdsLost && now - lastFollow > 30000) {
+                lastFollow = now;
+                store.markBad(st, core.freq);
+                core.log("RDS lost on " + core.freq + ", following station");
+                setStatus("הקליטה נחלשה – עובר לתדר אחר של " + st.label());
+                play(st);
+            }
+        }
+    };
+
+    // ================= smart scan =================
+
+    private int scanCount;
+    private int scanPrev;
+
+    public void startScan() {
+        cancelAll();
+        final int g = gen;
+        scanning = true;
+        scanCount = 0;
+        core.takeAudio();
+        setStatus("סריקה: עובר לתחילת התחום…");
+        final boolean am = core.isAm();
+        tuneTo(am ? 522 : 8750, ok -> {
+            if (g + 1 != gen && g != gen) return;
+            scanPrev = core.freq;
+            scanning = true;
+            seekNext(gen);
+        });
+    }
+
+    private void seekNext(final int g) {
+        if (g != gen || !scanning) return;
+        final int before = core.freq;
+        core.seek(true);
+        // wait for the seek to start moving, then to settle
+        waitFor(() -> core.freq != before, 15000, g, moved -> {
+            if (!moved) { endScan(g); return; }
+            waitSettled(g, () -> {
+                int f = core.freq;
+                if (f <= scanPrev && scanCount > 0) { endScan(g); return; }
+                scanPrev = f;
+                setStatus("סריקה: " + RadioCore.formatFreq(f) + " – ממתין לשם התחנה…");
+                waitFor(() -> core.pi != 0 && !core.ps.isEmpty()
+                                && SystemClock.elapsedRealtime() - core.lastRdsTime > 1500,
+                        4500, g, ok -> {
+                            if (core.freq == f) {
+                                store.observe(f, core.ps, core.pi, core.isAm());
+                                scanCount++;
+                                changed();
+                            }
+                            if (scanCount > 80) { endScan(g); return; }
+                            seekNext(g);
+                        });
+            });
+        });
+    }
+
+    private void waitSettled(final int g, final Runnable then) {
+        Runnable r = new Runnable() {
+            @Override public void run() {
+                if (g != gen) return;
+                if (SystemClock.elapsedRealtime() - core.lastFreqChange >= 1200) then.run();
+                else core.post(this, 200);
+            }
+        };
+        core.post(r, 200);
+    }
+
+    private void endScan(int g) {
+        if (g != gen) return;
+        scanning = false;
+        busy = false;
+        setStatus("הסריקה הסתיימה: נמצאו " + store.stations.size() + " תחנות");
+        changed();
+        core.post(() -> { if (!scanning) setStatus(""); }, 6000);
+    }
+}
