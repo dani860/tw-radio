@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.dani.twradio'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.dani.twradio'
+        minSdk 26
+        targetSdk 31
+        versionCode 1
+        versionName '0.1'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    // Stub only for compiling; the real class lives in the head unit's system
+    compileOnly project(':twstub')
+}
