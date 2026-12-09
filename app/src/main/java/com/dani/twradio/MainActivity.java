@@ -104,7 +104,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     @Override
     protected void onPause() {
-        if (skin != null) skin.setActive(false);
+        if (skin != null) { skin.setActive(false); skin.leave(); }
         ctl.removeUi(this);
         core.setForeground(false);
         super.onPause();
@@ -233,7 +233,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER);
         scanBtn = pill("סריקה חכמה", () -> {
-            if (ctl.scanning) ctl.cancelAll(); else ctl.startScan();
+            if (ctl.scanning) ctl.stopScan(); else ctl.startScan();
             render();
         });
         bottom.addView(scanBtn);
@@ -253,6 +253,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     // =============================================================
 
     private void render() {
+        if (ctl.scanResult != null && !ctl.scanning && scanDialog == null) offerScanList();
         if (skin != null) { skin.render(); return; }
         if (freqText == null) return;
         Store.Station cur = ctl.currentStation();
@@ -327,6 +328,37 @@ public class MainActivity extends Activity implements Controller.UiListener {
         add.setBackground(round(Color.TRANSPARENT, dp(18), ACCENT));
         add.setOnClickListener(v -> addList());
         listBar.addView(add);
+    }
+
+    private AlertDialog scanDialog;
+
+    /** After a scan: offer to keep everything it found as a new list. */
+    private void offerScanList() {
+        final List<String> found = ctl.scanResult;
+        if (found.isEmpty()) { ctl.scanResult = null; return; }
+        final EditText e = new EditText(this);
+        e.setText("סריקה " + new java.text.SimpleDateFormat("d.M", java.util.Locale.US).format(new java.util.Date()));
+        e.setSelectAllOnFocus(true);
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(dp(20), dp(8), dp(20), 0);
+        f.addView(e);
+        int per = store.slotCount;
+        String more = found.size() > per
+                ? " הן יתחלקו ל-" + ((found.size() + per - 1) / per) + " רשימות של " + per + " כפתורים." : "";
+        scanDialog = new AlertDialog.Builder(this)
+                .setTitle("נמצאו " + found.size() + " תחנות")
+                .setMessage("לשמור את כולן כרשימה חדשה? הרשימות הקיימות לא ישתנו." + more
+                        + " שמות התחנות יתמלאו לבד כשתשמע אותן.")
+                .setView(f)
+                .setPositiveButton("שמור כרשימה חדשה", (d, w) -> {
+                    String name = e.getText().toString().trim();
+                    ctl.saveScanAsLists(name.isEmpty() ? "סריקה" : name);
+                    render();
+                })
+                .setNegativeButton("לא עכשיו", (d, w) -> ctl.scanResult = null)
+                .setOnCancelListener(d -> ctl.scanResult = null)
+                .setOnDismissListener(d -> scanDialog = null)
+                .show();
     }
 
     void addList() {

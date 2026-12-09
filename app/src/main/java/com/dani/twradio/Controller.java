@@ -213,7 +213,9 @@ public final class Controller implements RadioCore.Listener {
         List<Store.Freq> r = st.ranked();
         int idx = 0;
         for (int i = 0; i < r.size(); i++) if (r.get(i).raw == core.freq) idx = i;
-        tuneTo(r.get((idx + 1) % r.size()).raw, null);
+        final int to = r.get((idx + 1) % r.size()).raw;
+        setStatus("עובר ל-" + RadioCore.formatFreq(to));
+        tuneTo(to, ok -> core.post(() -> { if (!scanning) setStatus(""); }, 2500));
     }
 
     // ================= preset lists =================
@@ -418,23 +420,42 @@ public final class Controller implements RadioCore.Listener {
         }
     };
 
-    // ================= smart scan =================
+    // ================= scan =================
+    //
+    // Like any car radio: seek, keep every frequency the radio stops on, move on.
+    // No waiting for station names; a PI that is already there is used to merge
+    // frequencies of one station, names are learned later while listening.
 
-    private int scanCount;
     private int scanPrev;
+    private int scanLastFound;
+    private int scanRetries;
+    private int scanBackTo;
+    private boolean scanAfWasOn;
+    /** Station ids found by the scan running now (frequency order). */
+    private final List<String> scanFound = new ArrayList<>();
+    /** Result of the last finished scan, until the user saves or dismisses it. */
+    public List<String> scanResult = null;
 
     public void startScan() {
         cancelAll();
         final int g = gen;
         scanning = true;
-        scanCount = 0;
+        scanFound.clear();
+        scanResult = null;
+        scanRetries = 0;
+        scanLastFound = 0;
+        scanBackTo = core.freq;
+        scanAfWasOn = core.afOn();
+        if (scanAfWasOn) core.setAf(false); // AF would jump to other frequencies mid-scan
         core.takeAudio();
         setStatus("סריקה: עובר לתחילת התחום…");
         final boolean am = core.isAm();
-        tuneTo(am ? 522 : (core.fmMin > 0 ? core.fmMin : 8750), ok -> {
-            if (g + 1 != gen && g != gen) return;
-            scanPrev = core.freq;
+        int start = am ? 522 : (core.fmMin > 0 ? core.fmMin : 8750);
+        core.log("scan: start at " + start + (scanAfWasOn ? " (AF off for the scan)" : ""));
+        tuneTo(start, ok -> {
             scanning = true;
+            busy = true;
+            scanPrev = core.freq;
             seekNext(gen);
         });
     }
@@ -443,35 +464,46 @@ public final class Controller implements RadioCore.Listener {
         if (g != gen || !scanning) return;
         final int before = core.freq;
         core.seek(true);
-        // wait for the seek to start moving, then to settle
-        waitFor(() -> core.freq != before, 15000, g, moved -> {
-            if (!moved) { endScan(g); return; }
+        waitFor(() -> core.freq != before, 8000, g, moved -> {
+            if (!moved) {
+                // one silent seek is not the end of the band: try again once
+                if (scanRetries++ < 1) { core.log("scan: seek did not move, retrying"); seekNext(g); }
+                else endScan(g);
+                return;
+            }
+            scanRetries = 0;
             waitSettled(g, () -> {
                 int f = core.freq;
-                if (f <= scanPrev && scanCount > 0) { endScan(g); return; }
+                if (f <= scanPrev) { core.log("scan: wrapped at " + f); endScan(g); return; }
                 scanPrev = f;
-                setStatus("סריקה: " + RadioCore.formatFreq(f) + " – ממתין לשם התחנה…");
-                waitFor(() -> core.pi != 0 && !core.ps.isEmpty()
-                                && SystemClock.elapsedRealtime() - core.lastRdsTime > 1500,
-                        4500, g, ok -> {
-                            if (core.freq == f) {
-                                store.observe(f, core.ps, core.pi, core.isAm());
-                                scanCount++;
-                                changed();
-                            }
-                            if (scanCount > 80) { endScan(g); return; }
-                            seekNext(g);
-                        });
+                if (scanLastFound == 0 || f - scanLastFound >= 10) {
+                    scanLastFound = f;
+                    Store.Station st = store.byFreq(f);
+                    if (st == null || (core.pi != 0 && st.pi != core.pi))
+                        st = store.observe(f, "", core.pi, core.isAm());
+                    if (!scanFound.contains(st.id)) scanFound.add(st.id);
+                    core.log("scan: found " + f + (core.pi != 0 ? " PI " + Integer.toHexString(core.pi) : ""));
+                    changed();
+                }
+                setStatus("סריקה: " + RadioCore.formatFreq(f) + " · נמצאו " + scanFound.size());
+                if (scanFound.size() >= 60) { endScan(g); return; }
+                core.post(() -> seekNext(g), 300);
             });
         });
     }
 
+    /**
+     * The seek has stopped: the radio no longer reports "scanning" and the
+     * frequency stayed put a moment, or it has not changed for 1.5 s anyway.
+     */
     private void waitSettled(final int g, final Runnable then) {
         Runnable r = new Runnable() {
             @Override public void run() {
                 if (g != gen) return;
-                if (SystemClock.elapsedRealtime() - core.lastFreqChange >= 1200) then.run();
-                else core.post(this, 200);
+                long quiet = SystemClock.elapsedRealtime() - core.lastFreqChange;
+                boolean seeking = (core.statusFlags & 0x80) != 0;
+                if ((!seeking && quiet >= 500) || quiet >= 1500) then.run();
+                else core.post(this, 100);
             }
         };
         core.post(r, 200);
@@ -481,8 +513,38 @@ public final class Controller implements RadioCore.Listener {
         if (g != gen) return;
         scanning = false;
         busy = false;
-        setStatus("הסריקה הסתיימה: נמצאו " + store.stations.size() + " תחנות");
+        if (scanAfWasOn) core.setAf(true);
+        scanResult = new ArrayList<>(scanFound);
+        core.log("scan: done, " + scanFound.size() + " stations");
+        setStatus("הסריקה הסתיימה: נמצאו " + scanFound.size() + " תחנות");
+        // back to what was playing before the scan
+        if (scanBackTo > 0) tuneTo(scanBackTo, null);
         changed();
         core.post(() -> { if (!scanning) setStatus(""); }, 6000);
+    }
+
+    /** Stops a running scan, keeping what it found so far. */
+    public void stopScan() {
+        if (!scanning) return;
+        endScan(gen);
+    }
+
+    /** Saves the last scan as new lists (one list per {@code store.slotCount} stations). */
+    public int saveScanAsLists(String name) {
+        List<String> ids = scanResult;
+        scanResult = null;
+        if (ids == null || ids.isEmpty()) return 0;
+        int per = store.slotCount, made = 0;
+        int parts = (ids.size() + per - 1) / per;
+        for (int p = 0; p < parts; p++) {
+            Store.PresetList l = new Store.PresetList(parts == 1 ? name : name + " " + (p + 1));
+            for (int i = 0; i < per && p * per + i < ids.size(); i++) l.slots[i] = ids.get(p * per + i);
+            store.lists.add(l);
+            made++;
+        }
+        store.activeList = store.lists.size() - made;
+        store.save();
+        changed();
+        return made;
     }
 }

@@ -186,7 +186,12 @@ public final class RadioCore {
     }
 
     public void takeAudio() { write(MSG_SOURCE, 1); }
-    public void setForeground(boolean fg) { write(MSG_ACTIVITY, 192, fg ? 1 : 0); }
+    /**
+     * Tells the system whether the radio screen is in front. The stock app sends
+     * 1 in front and 129 when it goes to the background; 0 means "radio closed"
+     * and made the radio go silent when we left for the home screen.
+     */
+    public void setForeground(boolean fg) { write(MSG_ACTIVITY, 192, fg ? 1 : 129); }
     /** Verified: 1025,1,0 = seek up, 1025,1,1 = seek down. */
     public void seek(boolean up) { userCommands++; write(MSG_STATUS, 1, up ? 0 : 1); }
     /** Verified: 1025,2,0 = step up, 1025,2,1 = step down. */

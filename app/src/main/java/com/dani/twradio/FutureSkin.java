@@ -10,6 +10,7 @@ import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -32,7 +33,9 @@ final class FutureSkin {
 
     private FxViews.GlowBackground bg;
     private LinearLayout lists, cards, liveChip;
-    private TextView freqChip, stereoChip, receptionChip, statusChip, subtitle, favLabel;
+    private TextView freqChip, altChip, stereoChip, receptionChip, statusChip, subtitle, favLabel, doneBtn;
+    /** Arrange mode: cards can be dragged sideways; a tap edits a card. */
+    private boolean arranging = false, dragging = false;
     private FxViews.GradientText title;
     private FxViews.CoverView cover;
     private FxViews.DialView dial;
@@ -145,7 +148,7 @@ final class FutureSkin {
         top.addView(status, new LinearLayout.LayoutParams(-2, px(40)));
         top.addView(gap(10));
         top.addView(roundButton(FxViews.IconView.SEARCH, 48, () -> {
-            if (ctl.scanning) ctl.cancelAll(); else ctl.startScan();
+            if (ctl.scanning) ctl.stopScan(); else ctl.startScan();
             render();
         }, "סריקה חכמה"));
         top.addView(gap(10));
@@ -191,6 +194,17 @@ final class FutureSkin {
         freqChip.setLetterSpacing(0.08f);
         freqChip.setOnClickListener(v -> a.askFrequency());
         chips.addView(freqChip, new LinearLayout.LayoutParams(-2, px(32)));
+        chips.addView(gap(8));
+        // another frequency of the same station, best one here first
+        altChip = chip("", Fonts.textBold, 14);
+        GradientDrawable ag = new GradientDrawable();
+        ag.setColor(FxViews.alpha(accent, 0.35f));
+        ag.setStroke(Math.max(1, px(1)), FxViews.alpha(accent, 0.9f));
+        ag.setCornerRadius(px(16));
+        altChip.setBackground(ag);
+        altChip.setPadding(px(16), 0, px(16), 0);
+        altChip.setOnClickListener(v -> ctl.nextFrequencyOfCurrent());
+        chips.addView(altChip, new LinearLayout.LayoutParams(-2, px(32)));
         chips.addView(gap(8));
         stereoChip = chip("STEREO", Fonts.digits, 13);
         stereoChip.setLetterSpacing(0.08f);
@@ -246,9 +260,22 @@ final class FutureSkin {
         hero.addView(cover, cvp);
 
         // ---------- favourites ----------
+        LinearLayout favRow = new LinearLayout(a);
+        favRow.setGravity(Gravity.CENTER_VERTICAL);
         favLabel = tv("", 17, Fonts.textBold, 0xD9F4F7FB);
         favLabel.setGravity(Gravity.START);
-        col.addView(favLabel, new LinearLayout.LayoutParams(-1, -2));
+        favRow.addView(favLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        doneBtn = tv("סיום", 17, Fonts.textBold, FxViews.INK);
+        doneBtn.setGravity(Gravity.CENTER);
+        doneBtn.setPadding(px(26), 0, px(26), 0);
+        GradientDrawable dg = new GradientDrawable();
+        dg.setColor(FxViews.PAPER);
+        dg.setCornerRadius(px(18));
+        doneBtn.setBackground(dg);
+        doneBtn.setOnClickListener(v -> setArranging(false));
+        doneBtn.setVisibility(View.GONE);
+        favRow.addView(doneBtn, new LinearLayout.LayoutParams(-2, px(36)));
+        col.addView(favRow, new LinearLayout.LayoutParams(-1, -2));
         HorizontalScrollView cs = new HorizontalScrollView(a);
         cs.setHorizontalScrollBarEnabled(false);
         cards = new LinearLayout(a);
@@ -324,6 +351,15 @@ final class FutureSkin {
         dial.others.clear();
         if (st != null) for (Store.Freq q : st.freqs) dial.others.add(q.raw);
         int more = st == null ? 0 : st.freqs.size() - 1;
+        if (more > 0 && core.freq > 0) {
+            java.util.List<Store.Freq> rk = st.ranked();
+            int at = 0;
+            for (int i = 0; i < rk.size(); i++) if (rk.get(i).raw == core.freq) at = i + 1;
+            altChip.setText("⟳  תדר אחר · " + (at > 0 ? at : 1) + " מתוך " + rk.size());
+            altChip.setVisibility(View.VISIBLE);
+        } else {
+            altChip.setVisibility(View.GONE);
+        }
         dial.caption = core.freq <= 0 ? "" : f + (more > 0 ? " · עוד " + more + (more == 1 ? " תדר" : " תדרים") + " לתחנה" : "");
         dial.invalidate();
 
@@ -341,7 +377,9 @@ final class FutureSkin {
         scanIcon.invalidate();
 
         renderLists();
-        renderCards(st);
+        // while arranging, cards are rebuilt only when a card itself changed
+        if (!arranging) renderCards(st);
+        else if (!dragging && !cardsSig().equals(lastSig)) renderCards(st);
     }
 
     private void fitTitle(String name) {
@@ -383,19 +421,51 @@ final class FutureSkin {
         lists.addView(add, new LinearLayout.LayoutParams(-2, px(40)));
     }
 
+    private void setArranging(boolean on) {
+        arranging = on;
+        dragging = false;
+        doneBtn.setVisibility(on ? View.VISIBLE : View.GONE);
+        renderCards(ctl.currentStation());
+    }
+
+    private String lastSig = "";
+
+    private String cardsSig() {
+        StringBuilder b = new StringBuilder().append(store.activeList).append('|');
+        String[] sl = store.active().slots;
+        for (int i = 0; i < store.slotCount; i++) {
+            Store.Station st = sl[i] == null ? null : store.stations.get(sl[i]);
+            b.append(st == null ? "-" : st.id + "/" + st.label() + "/" + st.colorValue()).append(';');
+        }
+        return b.toString();
+    }
+
     private void renderCards(Store.Station cur) {
+        lastSig = cardsSig();
         cards.removeAllViews();
         Store.PresetList list = store.active();
-        favLabel.setText(list.name);
+        favLabel.setText(arranging ? "גרור כפתור ימינה או שמאלה · לחיצה לעריכה" : list.name);
         for (int slot = 0; slot < store.slotCount; slot++) {
             String id = list.slots[slot];
             Store.Station st = id == null ? null : store.stations.get(id);
-            boolean on = st != null && cur != null && st.id.equals(cur.id);
+            boolean on = !arranging && st != null && cur != null && st.id.equals(cur.id);
             View card = card(slot, st, on);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(on ? 288 : 228), px(on ? 162 : 128));
             lp.setMarginEnd(px(16));
             cards.addView(card, lp);
+            if (arranging && store.animations) wiggle(card, slot);
         }
+    }
+
+    /** A small sway so it is clear the cards can be moved. */
+    private void wiggle(View v, int slot) {
+        ObjectAnimator w = ObjectAnimator.ofFloat(v, "rotation", -1.2f, 1.2f);
+        w.setDuration(260 + (slot % 3) * 30);
+        w.setRepeatMode(ValueAnimator.REVERSE);
+        w.setRepeatCount(ValueAnimator.INFINITE);
+        w.setStartDelay((slot % 4) * 60L);
+        w.start();
+        v.setTag(w);
     }
 
     private View card(final int slot, final Store.Station st, boolean on) {
@@ -428,10 +498,104 @@ final class FutureSkin {
             l3.setMargins(px(12), 0, px(16), px(10));
             f.addView(nm, l3);
         }
-        f.setOnClickListener(v -> {
-            if (st != null) ctl.playSlot(slot); else a.slotMenu(slot, null);
-        });
-        f.setOnLongClickListener(v -> { a.slotMenu(slot, st); return true; });
+        if (arranging) {
+            f.setOnTouchListener(new DragMove(slot));
+        } else {
+            f.setOnClickListener(v -> {
+                if (st != null) ctl.playSlot(slot); else a.slotMenu(slot, null);
+            });
+            f.setOnLongClickListener(v -> { setArranging(true); return true; });
+        }
         return f;
     }
+
+    // ---------- dragging a card to another place ----------
+
+    private final class DragMove implements View.OnTouchListener {
+        private final int from;
+        private float downX, downY;
+        private boolean moved;
+        private int target;
+
+        DragMove(int from) { this.from = from; this.target = from; }
+
+        private float center(int i) {
+            View c = cards.getChildAt(i);
+            return c.getLeft() + c.getWidth() / 2f;
+        }
+
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    moved = false;
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - downX;
+                    if (!moved && Math.abs(dx) < px(12) && Math.abs(e.getRawY() - downY) < px(12)) return true;
+                    if (!moved) {
+                        moved = true;
+                        dragging = true;
+                        Object w = v.getTag();
+                        if (w instanceof ObjectAnimator) ((ObjectAnimator) w).cancel();
+                        v.setRotation(0);
+                        v.setScaleX(1.08f);
+                        v.setScaleY(1.08f);
+                        v.setElevation(px(20));
+                        v.setAlpha(1f);
+                    }
+                    v.setTranslationX(dx);
+                    // nearest place for the card's centre
+                    float c = center(from) + dx;
+                    int n = cards.getChildCount(), best = from;
+                    float bd = Float.MAX_VALUE;
+                    for (int i = 0; i < n; i++) {
+                        float d = Math.abs(center(i) - c);
+                        if (d < bd) { bd = d; best = i; }
+                    }
+                    if (best != target) {
+                        target = best;
+                        // the cards in between slide one place toward where the card came from
+                        for (int j = 0; j < n; j++) {
+                            if (j == from) continue;
+                            float tx = 0;
+                            if (from < target && j > from && j <= target) tx = center(j - 1) - center(j);
+                            else if (from > target && j >= target && j < from) tx = center(j + 1) - center(j);
+                            cards.getChildAt(j).animate().translationX(tx).setDuration(160).start();
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    if (!moved) {
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                            String id = store.active().slots[from];
+                            a.slotMenu(from, id == null ? null : store.stations.get(id));
+                        }
+                        return true;
+                    }
+                    if (target != from) moveSlot(from, target);
+                    renderCards(ctl.currentStation());
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    /** Moves the button at {@code from} to {@code to}; the ones between shift by one. */
+    private void moveSlot(int from, int to) {
+        String[] sl = store.active().slots;
+        String item = sl[from];
+        if (from < to) System.arraycopy(sl, from + 1, sl, from, to - from);
+        else System.arraycopy(sl, to, sl, to + 1, from - to);
+        sl[to] = item;
+        store.save();
+    }
+
+    /** Leaving the screen ends arrange mode. */
+    void leave() { if (arranging) setArranging(false); }
 }
