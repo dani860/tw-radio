@@ -65,7 +65,12 @@ public final class RadioCore {
     public int statusFlags = 0;   // 1025/0: 0x8 LOC/DX, 0x10 stereo, 0x80 scanning
     public int rdsFlags = 0;      // 1028 low 16 bits: 0x2 TA on, 0x4 REG, 0x20 TA, 0x40 AF, 0x80 TP
     public String rangeInfo = null; // last 1030 message (region, band limits, step), raw
-    public int fmMin = 0, fmMax = 0;  // FM limits, when message 1030 carries them (0 = unknown)
+    public int fmMin = 0, fmMax = 0;
+    public int amMin = 0, amMax = 0, fmStep = 0, amStep = 0, region = -1;
+
+    /** Receives the MCU's stored presets (message 1026), which carry PI codes. */
+    public interface PresetSink { void onPreset(int index, int freq, int pi, String name); }
+    public PresetSink presetSink;
     /** Tuning commands sent so far (auto-resume only acts before the first one). */
     public int userCommands = 0;
     /** How many messages of each id arrived since connect (for diagnostics). */
@@ -242,12 +247,26 @@ public final class RadioCore {
                 break;
             case MSG_RT:
                 rangeInfo = "a1=" + m.arg1 + " a2=" + m.arg2 + (obj.isEmpty() ? "" : " " + obj);
-                // If the two args look like FM band limits, use them for scanning.
-                if (m.arg1 >= 6000 && m.arg1 <= 9500 && m.arg2 >= 9900 && m.arg2 <= 11000) {
-                    fmMin = m.arg1;
-                    fmMax = m.arg2;
+                // Verified on TS10 (log 2026-12-09): arg1 = field index, arg2 = value.
+                // 0 region, 1 FM max, 2 FM min, 3 AM max, 4 AM min, 5 FM step, 6 AM step.
+                switch (m.arg1) {
+                    case 0: region = m.arg2; break;
+                    case 1: if (m.arg2 >= 9000 && m.arg2 <= 11000) fmMax = m.arg2; break;
+                    case 2: if (m.arg2 >= 6000 && m.arg2 <= 9500) fmMin = m.arg2; break;
+                    case 3: amMax = m.arg2; break;
+                    case 4: amMin = m.arg2; break;
+                    case 5: fmStep = m.arg2; break;
+                    case 6: amStep = m.arg2; break;
                 }
                 break;
+            case MSG_PRESET: {
+                // MCU preset list: arg1 = PI<<16 | (other)<<8 | index, arg2 = freq, obj = PS name
+                int idx = m.arg1 & 0xFF;
+                int ppi = (m.arg1 >>> 16) & 0xFFFF;
+                String name = m.obj instanceof String ? ((String) m.obj).trim() : "";
+                if (m.arg2 > 0 && presetSink != null) presetSink.onPreset(idx, m.arg2, ppi, name);
+                break;
+            }
             case MSG_RDS: {
                 rdsFlags = m.arg1 & 0xFFFF;
                 int p = (m.arg1 >> 16) & 0xFFFF;

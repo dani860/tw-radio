@@ -224,9 +224,9 @@ final class FutureSkin {
         ctrl.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
         ctrl.addView(roundButton(FxViews.IconView.SEEK_BACK, 56, () -> core.seek(false), "חיפוש למטה"));
         ctrl.addView(gap(12));
-        ctrl.addView(roundButton(FxViews.IconView.STEP_BACK, 56, () -> core.step(false), "צעד למטה"));
+        ctrl.addView(roundButton(FxViews.IconView.STEP_BACK, 56, () -> ctl.stepTenth(false), "צעד למטה"));
         ctrl.addView(gap(12));
-        ctrl.addView(roundButton(FxViews.IconView.STEP_FWD, 56, () -> core.step(true), "צעד למעלה"));
+        ctrl.addView(roundButton(FxViews.IconView.STEP_FWD, 56, () -> ctl.stepTenth(true), "צעד למעלה"));
         ctrl.addView(gap(12));
         ctrl.addView(roundButton(FxViews.IconView.SEEK_FWD, 56, () -> core.seek(true), "חיפוש למעלה"));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, px(56));

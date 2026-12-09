@@ -41,7 +41,33 @@ public final class Controller implements RadioCore.Listener {
         store = Store.get(c);
         core.addListener(this);
         core.post(followTick, 3000);
+        // Import the radio's own stored stations (with PI) into the merged station list.
+        core.presetSink = (idx, freq, pi, name) -> {
+            String key = freq + ":" + pi + ":" + name;
+            if (!importedPresets.add(key)) return;
+            if (pi == 0 && name.isEmpty()) return;
+            boolean am = !RadioCore.isFmRaw(freq);
+            if (name.matches("[0-9.]+")) name = ""; // a bare frequency is not a station name
+            store.observe(freq, name, pi, am);
+            changed();
+        };
     }
+
+    /**
+     * One step of 0.1 MHz on FM. The radio's own step is 50 kHz (log 2026-12-09),
+     * but stations here sit on a 100 kHz grid, so we tune directly to the next one.
+     */
+    public void stepTenth(boolean up) {
+        int f = core.freq;
+        if (f <= 0 || !RadioCore.isFmRaw(f)) { core.step(up); return; }
+        int target = up ? (f / 10 + 1) * 10 : ((f + 9) / 10 - 1) * 10;
+        int lo = core.fmMin > 0 ? core.fmMin : 8750, hi = core.fmMax > 0 ? core.fmMax : 10800;
+        if (target > hi) target = lo;
+        if (target < lo) target = hi;
+        core.directTune(target);
+    }
+
+    private final java.util.Set<String> importedPresets = new java.util.HashSet<>();
 
     public void addUi(UiListener l) { if (!ui.contains(l)) ui.add(l); }
     public void removeUi(UiListener l) { ui.remove(l); }
@@ -327,8 +353,8 @@ public final class Controller implements RadioCore.Listener {
             case "prev": stepList(false); return true;
             case "seek_up": core.seek(true); return true;
             case "seek_down": core.seek(false); return true;
-            case "step_up": core.step(true); return true;
-            case "step_down": core.step(false); return true;
+            case "step_up": stepTenth(true); return true;
+            case "step_down": stepTenth(false); return true;
             case "next_freq": nextFrequencyOfCurrent(); return true;
             case "next_list":
                 store.activeList = (store.activeList + 1) % store.lists.size();

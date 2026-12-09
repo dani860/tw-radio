@@ -211,8 +211,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
         ctrl.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         ctrl.setGravity(Gravity.CENTER);
         ctrl.addView(roundBtn("⏮", () -> core.seek(false)));
-        ctrl.addView(roundBtn("◀", () -> core.step(false)));
-        ctrl.addView(roundBtn("▶", () -> core.step(true)));
+        ctrl.addView(roundBtn("◀", () -> ctl.stepTenth(false)));
+        ctrl.addView(roundBtn("▶", () -> ctl.stepTenth(true)));
         ctrl.addView(roundBtn("⏭", () -> core.seek(true)));
         now.addView(ctrl);
 
