@@ -14,28 +14,22 @@ import android.os.IBinder;
  */
 public class RadioService extends Service {
 
-    private static final String CH = "radio";
+    private static final String CH = MediaLink.CHANNEL;
+    private MediaLink link;
 
     @Override
     public void onCreate() {
         super.onCreate();
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH, "רדיו", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent pi = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CH)
-                .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("רדיו פעיל")
-                .setContentIntent(pi)
-                .setOngoing(true)
-                .build();
-        startForeground(1, n);
+        startForeground(1, MediaLink.notification(this, "רדיו פעיל", ""));
         RadioCore core = RadioCore.get();
         core.connect();
         core.startWatchdog();
         Controller ctl = Controller.get(this);
         core.post(ctl::resumeLast, 4000);
         LocationTracker.get().start(this);
+        link = new MediaLink(this, ctl);
     }
 
     @Override

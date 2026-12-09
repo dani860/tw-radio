@@ -145,6 +145,12 @@ public final class Store {
     public boolean wheelControl = true;
     public boolean autoResume = true;     // after start-up / wake: tune back to the last station
     public String theme = "future";       // "future" or "classic"
+    public int dayNight = 0;              // 0 auto, 1 day, 2 night
+    public int slotCount = 12;            // 6, 9 or 12 buttons per list
+    public boolean animations = true;
+    public boolean mediaSession = false;  // show the station to the system's media controls (experimental)
+    /** Steering-wheel key code -> action name (see Controller.ACTIONS); empty = defaults. */
+    public final Map<Integer, String> keyMap = new LinkedHashMap<>();
     public int directTuneWorks = -1;      // -1 unknown, 0 no, 1 yes
     public int stepRaw = 0;               // measured tuning step (raw units), 0 = unknown
     public String currentStationId = null;
@@ -379,6 +385,13 @@ public final class Store {
         root.put("wheel", wheelControl);
         root.put("resume", autoResume);
         root.put("theme", theme);
+        root.put("dayNight", dayNight);
+        root.put("slots", slotCount);
+        root.put("anim", animations);
+        root.put("media", mediaSession);
+        JSONObject km = new JSONObject();
+        for (Map.Entry<Integer, String> e : keyMap.entrySet()) km.put(String.valueOf(e.getKey()), e.getValue());
+        root.put("keys", km);
         root.put("direct", directTuneWorks);
         root.put("step", stepRaw);
         root.put("current", currentStationId == null ? "" : currentStationId);
@@ -397,6 +410,12 @@ public final class Store {
         wheelControl = tmp.wheelControl;
         autoResume = tmp.autoResume;
         theme = tmp.theme;
+        dayNight = tmp.dayNight;
+        slotCount = tmp.slotCount;
+        animations = tmp.animations;
+        mediaSession = tmp.mediaSession;
+        keyMap.clear();
+        keyMap.putAll(tmp.keyMap);
         directTuneWorks = tmp.directTuneWorks;
         stepRaw = tmp.stepRaw;
         currentStationId = tmp.currentStationId;
@@ -456,6 +475,20 @@ public final class Store {
         wheelControl = root.optBoolean("wheel", true);
         autoResume = root.optBoolean("resume", true);
         theme = root.optString("theme", "future");
+        dayNight = root.optInt("dayNight", 0);
+        slotCount = root.optInt("slots", 12);
+        if (slotCount != 6 && slotCount != 9) slotCount = 12;
+        animations = root.optBoolean("anim", true);
+        mediaSession = root.optBoolean("media", false);
+        keyMap.clear();
+        JSONObject km = root.optJSONObject("keys");
+        if (km != null) {
+            java.util.Iterator<String> it = km.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                try { keyMap.put(Integer.parseInt(k), km.optString(k, "")); } catch (NumberFormatException ignored) { }
+            }
+        }
         directTuneWorks = root.optInt("direct", -1);
         stepRaw = root.optInt("step", 0);
         String cur = root.optString("current", "");

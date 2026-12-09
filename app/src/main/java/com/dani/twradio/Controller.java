@@ -202,10 +202,11 @@ public final class Controller implements RadioCore.Listener {
         Store.PresetList l = store.active();
         int cur = -1;
         Store.Station now = currentStation();
-        for (int i = 0; i < Store.SLOTS; i++)
+        int count = store.slotCount;
+        for (int i = 0; i < count; i++)
             if (now != null && now.id.equals(l.slots[i])) cur = i;
-        for (int n = 1; n <= Store.SLOTS; n++) {
-            int i = ((cur + (forward ? n : -n)) % Store.SLOTS + Store.SLOTS) % Store.SLOTS;
+        for (int n = 1; n <= count; n++) {
+            int i = ((cur + (forward ? n : -n)) % count + count) % count;
             if (l.slots[i] != null && store.stations.containsKey(l.slots[i])) {
                 playSlot(i);
                 return;
@@ -277,14 +278,66 @@ public final class Controller implements RadioCore.Listener {
 
     // ================= steering wheel =================
 
+    /** Actions a steering-wheel key can be given: id and Hebrew label. */
+    public static final String[][] ACTIONS = {
+            {"next", "הכפתור הבא ברשימה"},
+            {"prev", "הכפתור הקודם ברשימה"},
+            {"seek_up", "חיפוש תחנה למעלה"},
+            {"seek_down", "חיפוש תחנה למטה"},
+            {"step_up", "צעד תדר למעלה"},
+            {"step_down", "צעד תדר למטה"},
+            {"next_freq", "תדר אחר של אותה תחנה"},
+            {"next_list", "הרשימה הבאה"},
+            {"none", "בלי פעולה (המקש לא יגיב)"},
+    };
+
+    /** Returns true when it took the key. */
+    public interface KeyLearner { boolean pressed(int code); }
+
+    /** While the key-mapping screen listens, every key goes to it instead. */
+    public KeyLearner keyLearner;
+
+    public static String defaultAction(int code) {
+        switch (code) {
+            case 3: return "next";
+            case 4: return "prev";
+            case 9: return "seek_up";    // as the stock app
+            case 10: return "seek_down";
+        }
+        return null;
+    }
+
+    public String actionFor(int code) {
+        String a = store.keyMap.get(code);
+        return a != null ? a : defaultAction(code);
+    }
+
     @Override
     public boolean onKey(int code) {
+        if (keyLearner != null && keyLearner.pressed(code)) return true;
         if (!store.wheelControl) return false;
-        switch (code) {
-            case 3: stepList(true); return true;   // next
-            case 4: stepList(false); return true;  // previous
-            case 9: core.seek(true); return true;   // as stock app: 9 = seek up
-            case 10: core.seek(false); return true; // 10 = seek down
+        String a = actionFor(code);
+        if (a == null) return false;
+        return runAction(a);
+    }
+
+    public boolean runAction(String a) {
+        switch (a) {
+            case "next": stepList(true); return true;
+            case "prev": stepList(false); return true;
+            case "seek_up": core.seek(true); return true;
+            case "seek_down": core.seek(false); return true;
+            case "step_up": core.step(true); return true;
+            case "step_down": core.step(false); return true;
+            case "next_freq": nextFrequencyOfCurrent(); return true;
+            case "next_list":
+                store.activeList = (store.activeList + 1) % store.lists.size();
+                store.save();
+                setStatus("רשימה: " + store.active().name);
+                changed();
+                core.post(() -> setStatus(""), 3000);
+                return true;
+            case "none": return true;
         }
         return false;
     }

@@ -26,8 +26,36 @@ public final class Theme {
     private Theme(String id, String title) { this.id = id; this.title = title; }
 
     public static final Theme CLASSIC = classic();
+    public static final Theme CLASSIC_DAY = classicDay();
     public static final Theme FUTURE = future();
     public static final Theme[] ALL = {FUTURE, CLASSIC};
+
+    /** The theme to show now: the user's choice, in its day or night variant. */
+    public static Theme resolve(Store st) {
+        if ("classic".equals(st.theme)) return isNight(st) ? CLASSIC : CLASSIC_DAY;
+        return FUTURE;
+    }
+
+    /** dayNight: 0 automatic by the hour, 1 always day, 2 always night. */
+    public static boolean isNight(Store st) {
+        if (st.dayNight == 1) return false;
+        if (st.dayNight == 2) return true;
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        return h < 6 || h >= 19;
+    }
+
+    private static Theme classicDay() {
+        Theme t = classic();
+        t.background = new int[]{Color.rgb(238, 242, 248), Color.rgb(221, 228, 239)};
+        t.card = Color.WHITE;
+        t.cardHi = Color.rgb(227, 233, 243);
+        t.accent = Color.rgb(22, 115, 217);
+        t.accent2 = Color.rgb(0, 150, 120);
+        t.text = Color.rgb(18, 24, 38);
+        t.dim = Color.rgb(91, 101, 120);
+        t.warn = Color.rgb(194, 106, 0);
+        return t;
+    }
 
     public static Theme byId(String id) {
         for (Theme t : ALL) if (t.id.equals(id)) return t;

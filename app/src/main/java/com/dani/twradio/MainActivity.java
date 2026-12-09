@@ -37,6 +37,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private LinearLayout altRow, listBar, grid, nowCard;
     private TextView scanBtn;
     private boolean renderPending;
+    private FutureSkin skin;
+    private boolean builtNight;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -62,7 +64,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
     }
 
     private void applyTheme() {
-        T = Theme.byId(store.theme);
+        T = Theme.resolve(store);
+        builtNight = Theme.isNight(store);
         BG_BOTTOM = T.background[T.background.length - 1];
         CARD = T.card;
         CARD_HI = T.cardHi;
@@ -76,9 +79,16 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private void switchTheme(String id) {
         store.theme = id;
         store.save();
+        rebuild();
+    }
+
+    /** Rebuilds the whole screen (theme, day/night or button count changed). */
+    void rebuild() {
+        if (skin != null) skin.setActive(false);
         applyTheme();
         buildUi();
         render();
+        if (skin != null) skin.setActive(true);
     }
 
     @Override
@@ -87,11 +97,14 @@ public class MainActivity extends Activity implements Controller.UiListener {
         ctl.addUi(this);
         core.setForeground(true);
         core.takeAudio();
+        if (builtNight != Theme.isNight(store)) rebuild();
         render();
+        if (skin != null) skin.setActive(true);
     }
 
     @Override
     protected void onPause() {
+        if (skin != null) skin.setActive(false);
         ctl.removeUi(this);
         core.setForeground(false);
         super.onPause();
@@ -104,7 +117,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private void scheduleRender() {
         if (renderPending) return;
         renderPending = true;
-        freqText.postDelayed(() -> { renderPending = false; render(); }, 120);
+        getWindow().getDecorView().postDelayed(() -> { renderPending = false; render(); }, 120);
     }
 
     // =============================================================
@@ -112,6 +125,13 @@ public class MainActivity extends Activity implements Controller.UiListener {
     // =============================================================
 
     private void buildUi() {
+        if (T == Theme.FUTURE) {
+            skin = new FutureSkin(this, ctl);
+            setContentView(skin.build());
+            freqText = null;
+            return;
+        }
+        skin = null;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -222,9 +242,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         bottom.addView(space(dp(10)));
         bottom.addView(pill("הגדרות", this::showSettings));
         bottom.addView(space(dp(10)));
-        bottom.addView(pill("יומן", this::showLog));
-        bottom.addView(space(dp(10)));
-        bottom.addView(pill("אבחון", () -> startActivity(new Intent(this, DiagActivity.class))));
+        bottom.addView(pill("עוד…", this::moreMenu));
         root.addView(bottom, new LinearLayout.LayoutParams(-1, dp(56)));
 
         setContentView(root);
@@ -235,6 +253,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     // =============================================================
 
     private void render() {
+        if (skin != null) { skin.render(); return; }
         if (freqText == null) return;
         Store.Station cur = ctl.currentStation();
 
@@ -306,23 +325,29 @@ public class MainActivity extends Activity implements Controller.UiListener {
         TextView add = text("+ רשימה חדשה", 16, ACCENT, false);
         add.setPadding(dp(14), dp(6), dp(14), dp(6));
         add.setBackground(round(Color.TRANSPARENT, dp(18), ACCENT));
-        add.setOnClickListener(v -> askText("שם הרשימה החדשה", "רשימה " + (store.lists.size() + 1), s -> {
+        add.setOnClickListener(v -> addList());
+        listBar.addView(add);
+    }
+
+    void addList() {
+        askText("שם הרשימה החדשה", "רשימה " + (store.lists.size() + 1), s -> {
             Store.PresetList l = new Store.PresetList(s);
             store.lists.add(l);
             store.activeList = store.lists.size() - 1;
             store.save();
             render();
-        }));
-        listBar.addView(add);
+        });
     }
 
     private void renderGrid(Store.Station cur) {
         grid.removeAllViews();
         Store.PresetList list = store.active();
-        for (int r = 0; r < 3; r++) {
+        int n = store.slotCount;
+        int rows = n == 6 ? 2 : 3, cols = n / rows;
+        for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(this);
-            for (int c = 0; c < 4; c++) {
-                final int slot = r * 4 + c;
+            for (int c = 0; c < cols; c++) {
+                final int slot = r * cols + c;
                 String id = list.slots[slot];
                 Store.Station st = id == null ? null : store.stations.get(id);
                 boolean playing = st != null && cur != null && st.id.equals(cur.id);
@@ -387,7 +412,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     // dialogs
     // =============================================================
 
-    private void slotMenu(final int slot, final Store.Station st) {
+    void slotMenu(final int slot, final Store.Station st) {
         List<String> items = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
         if (core.freq > 0) {
@@ -412,7 +437,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void listMenu(final int idx) {
+    void listMenu(final int idx) {
         final Store.PresetList l = store.lists.get(idx);
         String[] items = store.lists.size() > 1
                 ? new String[]{"שנה שם", "שכפל", "מחק"} : new String[]{"שנה שם", "שכפל"};
@@ -472,7 +497,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         return names;
     }
 
-    private void showDirectory() {
+    void showDirectory() {
         final List<Store.Station> all = store.sortedStations();
         if (all.isEmpty()) {
             toastDialog("עדיין אין תחנות. הפעל \"סריקה חכמה\" או האזן לתחנות כדי שיתווספו אוטומטית.");
@@ -485,7 +510,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void stationMenu(final Store.Station st) {
+    void stationMenu(final Store.Station st) {
         String title = st.label();
         if (!st.aliases.isEmpty()) title += "  (גם: " + android.text.TextUtils.join(", ", st.aliases) + ")";
         new AlertDialog.Builder(this)
@@ -562,15 +587,17 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void showSettings() {
+    void showSettings() {
         String[] items = {
                 "מעבר אוטומטי לתדר חזק יותר של אותה תחנה (ניסיוני)",
                 "שליטה מההגה: הבא/הקודם עוברים בין הכפתורים ברשימה",
                 "בהדלקה: להפעיל את הרדיו ברקע ולחזור לתחנה האחרונה",
                 "AF של הרדיו: מעבר אוטומטי לתדר חלופי של אותה תחנה",
-                "REG: להישאר בגרסה האזורית של התחנה"
+                "REG: להישאר בגרסה האזורית של התחנה",
+                "להציג את התחנה בבקרי המדיה של המערכת (ניסיוני)"
         };
-        boolean[] checked = {store.autoFollow, store.wheelControl, store.autoResume, core.afOn(), core.regOn()};
+        boolean[] checked = {store.autoFollow, store.wheelControl, store.autoResume, core.afOn(), core.regOn(),
+                store.mediaSession};
         new AlertDialog.Builder(this)
                 .setTitle("הגדרות   ·   מיקום: " + LocationTracker.get().status)
                 .setMultiChoiceItems(items, checked, (d, w, on) -> {
@@ -578,7 +605,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     else if (w == 1) store.wheelControl = on;
                     else if (w == 2) store.autoResume = on;
                     else if (w == 3) { core.setAf(on); return; }
-                    else { core.setReg(on); return; }
+                    else if (w == 4) { core.setReg(on); return; }
+                    else store.mediaSession = on;
                     store.save();
                 })
                 .setNeutralButton("עוד…", (d, w) -> moreSettings())
@@ -588,8 +616,13 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     private void moreSettings() {
         String themeName = T.title;
+        String[] dn = {"אוטומטי לפי השעה", "יום", "לילה"};
         String[] items = {
                 "ערכת נושא: " + themeName,
+                "יום / לילה: " + dn[store.dayNight],
+                "מספר כפתורים: " + store.slotCount,
+                "אנימציות: " + (store.animations ? "פועלות" : "כבויות"),
+                "מקשי ההגה",
                 "גיבוי התחנות והרשימות לקובץ",
                 "שחזור מקובץ גיבוי",
                 "מחק את כל התחנות שנלמדו"
@@ -598,8 +631,18 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .setTitle("עוד הגדרות")
                 .setItems(items, (d, w) -> {
                     if (w == 0) chooseTheme();
-                    else if (w == 1) doBackup();
-                    else if (w == 2) startRestore();
+                    else if (w == 1) new AlertDialog.Builder(this).setTitle("יום / לילה")
+                            .setItems(dn, (d2, w2) -> { store.dayNight = w2; store.save(); rebuild(); }).show();
+                    else if (w == 2) new AlertDialog.Builder(this).setTitle("מספר כפתורים")
+                            .setItems(new String[]{"6", "9", "12"}, (d2, w2) -> {
+                                store.slotCount = 6 + 3 * w2;
+                                store.save();
+                                rebuild();
+                            }).show();
+                    else if (w == 3) { store.animations = !store.animations; store.save(); if (skin != null) skin.setActive(true); }
+                    else if (w == 4) startActivity(new Intent(this, KeysActivity.class));
+                    else if (w == 5) doBackup();
+                    else if (w == 6) startRestore();
                     else confirmDeleteAll();
                 })
                 .setPositiveButton("סגור", null)
@@ -650,9 +693,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .setPositiveButton("שחזר", (d, w) -> {
                     try {
                         store.restore(json);
-                        applyTheme();
-                        buildUi();
-                        render();
+                        rebuild();
                         toastDialog("השחזור הושלם: " + store.stations.size() + " תחנות, " + store.lists.size() + " רשימות.");
                     } catch (Exception e) {
                         toastDialog("הקובץ אינו גיבוי תקין: " + e);
@@ -673,7 +714,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void showLog() {
+    void showLog() {
         ScrollView sv = new ScrollView(this);
         TextView t = text(core.getLog(), 12, Color.rgb(170, 230, 170), false);
         t.setGravity(Gravity.START);
@@ -697,7 +738,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         }
     }
 
-    private void askFrequency() {
+    void askFrequency() {
         askText("הקלד תדר (למשל 102.3)", "", s -> {
             try {
                 double v = Double.parseDouble(s.trim());
@@ -711,6 +752,96 @@ public class MainActivity extends Activity implements Controller.UiListener {
     }
 
     interface TextCb { void ok(String s); }
+
+    // =============================================================
+    // guide and updates
+    // =============================================================
+
+    void moreMenu() {
+        String[] items = {"הקלד תדר", "אבחון הרדיו", "יומן תקשורת", "מדריך קצר", "בדוק אם יש גרסה חדשה"};
+        new AlertDialog.Builder(this)
+                .setItems(items, (d, w) -> {
+                    if (w == 0) askFrequency();
+                    else if (w == 1) startActivity(new Intent(this, DiagActivity.class));
+                    else if (w == 2) showLog();
+                    else if (w == 3) showGuide();
+                    else checkUpdate();
+                })
+                .show();
+    }
+
+    void showGuide() {
+        String g = "מדריך קצר\n\n"
+                + "• כפתורי התחנות: לחיצה מנגנת. לחיצה ארוכה: שמירת מה שמתנגן, בחירת תחנה, שינוי שם.\n\n"
+                + "• רשימות: למעלה. לחיצה עוברת רשימה, לחיצה ארוכה משנה שם / משכפלת / מוחקת, + מוסיף רשימה.\n\n"
+                + "• תחנה אחת – כמה תדרים: האפליקציה מרכזת כל תחנה עם כל התדרים שלה, ומנגנת בתדר הטוב ביותר למקום שבו אתה נמצא. "
+                + "לחיצה על הכרטיס הגדול עוברת לתדר אחר של אותה תחנה. על הקו של התדרים אפשר ללחוץ על עיגול כדי לעבור לתדר הזה.\n\n"
+                + "• סריקה חכמה (זכוכית מגדלת): עוברת על כל התחום ובונה את רשימת התחנות. לא נוגעת בתחנות השמורות של הרדיו המקורי.\n\n"
+                + "• כל התחנות (שלושה קווים): כל תחנה עם התדרים שלה. לחיצה על תחנה: ניגון, שם, צבע, מיזוג עם תחנה אחרת, הפרדת תדר.\n\n"
+                + "• הגדרות: מעבר אוטומטי לתדר חזק יותר, שליטה מההגה, חזרה לתחנה האחרונה בהדלקה, AF ו-REG. "
+                + "ב\"עוד…\": ערכת נושא, יום/לילה, מספר כפתורים, מקשי ההגה, גיבוי ושחזור.\n\n"
+                + "• אם משהו לא עובד: ⋯ ← אבחון הרדיו ← הפעל בדיקה ← שמור יומן לקובץ, ושלח את הקובץ מהתיקייה Download/TwRadio.";
+        ScrollView sv = new ScrollView(this);
+        TextView t = text(g, 17, Color.WHITE, false);
+        t.setGravity(Gravity.START);
+        t.setPadding(dp(20), dp(16), dp(20), dp(16));
+        t.setLineSpacing(0, 1.15f);
+        sv.addView(t);
+        new AlertDialog.Builder(this).setView(sv).setPositiveButton("סגור", null).show();
+    }
+
+    static final String APK_URL = "https://github.com/dani860/tw-radio/releases/download/latest/TwRadio.apk";
+    private static final String VERSION_URL = "https://raw.githubusercontent.com/dani860/tw-radio/main/app/build.gradle";
+
+    /** Compares this version with the newest one on GitHub and offers the download link. */
+    void checkUpdate() {
+        final int mine;
+        int v = 0;
+        try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception ignored) { }
+        mine = v;
+        toastDialog("בודק אם יש גרסה חדשה…");
+        new Thread(() -> {
+            String result;
+            int latest = -1;
+            String name = "";
+            try {
+                java.net.HttpURLConnection con = (java.net.HttpURLConnection) new java.net.URL(VERSION_URL).openConnection();
+                con.setConnectTimeout(8000);
+                con.setReadTimeout(8000);
+                java.io.BufferedReader r = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(con.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+                String line;
+                while ((line = r.readLine()) != null) {
+                    line = line.trim();
+                    if (line.startsWith("versionCode")) latest = Integer.parseInt(line.replaceAll("[^0-9]", ""));
+                    if (line.startsWith("versionName")) name = line.replaceAll(".*\"(.*)\".*", "$1");
+                }
+                r.close();
+                result = null;
+            } catch (Exception e) {
+                result = "לא הצלחתי לבדוק (אין אינטרנט?): " + e.getMessage();
+            }
+            final String err = result;
+            final int newest = latest;
+            final String newestName = name;
+            runOnUiThread(() -> {
+                if (err != null) { toastDialog(err); return; }
+                if (newest <= mine) { toastDialog("יש לך את הגרסה האחרונה."); return; }
+                new AlertDialog.Builder(this)
+                        .setMessage("יש גרסה חדשה: " + newestName + ". להוריד אותה עכשיו?\n"
+                                + "(אם הבנייה שלה עוד רצה, ייתכן שיורד הקובץ הקודם – נסה שוב בעוד כמה דקות.)")
+                        .setPositiveButton("הורד", (d, w) -> {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(APK_URL)));
+                            } catch (Exception e) {
+                                toastDialog("אין דפדפן במכשיר. הקישור:\n" + APK_URL);
+                            }
+                        })
+                        .setNegativeButton("לא עכשיו", null)
+                        .show();
+            });
+        }).start();
+    }
 
     private void askText(String title, String initial, final TextCb cb) {
         final EditText e = new EditText(this);
@@ -730,7 +861,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void toastDialog(String msg) {
+    void toastDialog(String msg) {
         new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("אישור", null).show();
     }
 
