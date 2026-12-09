@@ -243,11 +243,11 @@ final class FxViews {
             p.setColor(0x80F4F7FB);
             float ty = 24 * s - p.ascent();
             p.setTextAlign(Paint.Align.LEFT);
-            c.drawText(String.valueOf(min / 100), 0, ty, p);
+            c.drawText(String.valueOf(Math.round(min / 100f)), 0, ty, p);
             p.setTextAlign(Paint.Align.CENTER);
-            c.drawText(String.valueOf((min + max) / 200), w / 2, ty, p);
+            c.drawText(String.valueOf(Math.round((min + max) / 200f)), w / 2, ty, p);
             p.setTextAlign(Paint.Align.RIGHT);
-            c.drawText(String.valueOf(max / 100), w, ty, p);
+            c.drawText(String.valueOf(Math.round(max / 100f)), w, ty, p);
             // other frequencies
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.5f * s);

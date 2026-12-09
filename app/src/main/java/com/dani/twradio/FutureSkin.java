@@ -290,7 +290,7 @@ final class FutureSkin {
         liveChip.setVisibility(core.connected && rds ? View.VISIBLE : View.GONE);
         freqChip.setText((core.isAm() ? "AM " : "FM ") + (core.freq > 0 ? f : "--"));
         stereoChip.setVisibility(stereo ? View.VISIBLE : View.GONE);
-        String rec = !core.connected ? "אין חיבור לרדיו"
+        String rec = !core.connected ? ""   // the title already says it
                 : rds && stereo ? "קליטה טובה"
                 : rds ? "קליטה בינונית"
                 : stereo ? "יש אות, בלי שם תחנה" : "";
