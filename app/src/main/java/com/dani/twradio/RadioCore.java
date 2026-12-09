@@ -59,6 +59,9 @@ public final class RadioCore {
     public int pi = 0;            // RDS PI code (0 = none)
     public long lastFreqChange = 0;
     public long lastRdsTime = 0;  // last time PS/PI arrived for the current frequency
+    /** PS/PI messages received on the current frequency. If the radio repeats them
+     *  (3+), their silence means reception was lost; if not, silence means nothing. */
+    public int rdsUpdates = 0;
     public int statusFlags = 0;   // 1025/0: 0x8 LOC/DX, 0x10 stereo, 0x80 scanning
     public int rdsFlags = 0;      // 1028 low 16 bits: 0x2 TA on, 0x4 REG, 0x20 TA, 0x40 AF, 0x80 TP
     public String rangeInfo = null; // last 1030 message (region, band limits, step), raw
@@ -192,6 +195,18 @@ public final class RadioCore {
 
     public boolean isAm() { return band == 2; }
 
+    /** The radio's own AF (switch to an alternative frequency of the same station). */
+    public void setAf(boolean on) { write(MSG_RDS, 0, on ? 1 : 0); }
+    /** REG: stay on the regional variant of the station. */
+    public void setReg(boolean on) { write(MSG_RDS, 3, on ? 1 : 0); }
+    public boolean afOn() { return (rdsFlags & 0x40) != 0; }
+    public boolean regOn() { return (rdsFlags & 0x04) != 0; }
+
+    /** True when the radio repeats RDS and it has gone silent for {@code ms}. */
+    public boolean rdsLostFor(long ms) {
+        return rdsUpdates >= 3 && SystemClock.elapsedRealtime() - lastRdsTime > ms;
+    }
+
     // ---------- incoming ----------
 
     private void onMessage(Message m) {
@@ -213,6 +228,7 @@ public final class RadioCore {
                             rt = "";
                             pi = 0;
                             lastRdsTime = 0;
+                            rdsUpdates = 0;
                         }
                         if (m.obj instanceof String && !((String) m.obj).trim().isEmpty()) {
                             setPs((String) m.obj);
@@ -238,6 +254,7 @@ public final class RadioCore {
                 if (p != 0) {
                     pi = p;
                     lastRdsTime = SystemClock.elapsedRealtime();
+                    rdsUpdates++;
                 }
                 // some firmwares send the PS name with this message
                 if (m.obj instanceof String && !((String) m.obj).trim().isEmpty()) setPs((String) m.obj);
@@ -258,6 +275,7 @@ public final class RadioCore {
         if (t.isEmpty()) return;
         ps = t;
         lastRdsTime = SystemClock.elapsedRealtime();
+        rdsUpdates++;
     }
 
     private void notifyChanged() {

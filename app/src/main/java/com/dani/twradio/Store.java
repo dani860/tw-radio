@@ -39,7 +39,45 @@ public final class Store {
         public int raw;
         public int score;      // grows when RDS confirms the station on this frequency
         public long lastOk;
+        /** Score per ~2 km location cell (see LocationTracker), most recently used last. */
+        public final Map<String, Integer> cells = new LinkedHashMap<>();
         Freq(int raw) { this.raw = raw; }
+
+        /** Heard well here (RDS confirmed). */
+        void good() {
+            score = Math.min(20, score + 1);
+            lastOk = System.currentTimeMillis();
+            bump(1);
+        }
+
+        /** Lost or not found here. */
+        void bad() {
+            score = Math.max(-10, score - 2);
+            bump(-2);
+        }
+
+        private void bump(int d) {
+            String c = LocationTracker.get().cell();
+            if (c == null) return;
+            Integer old = cells.remove(c);
+            int v = Math.max(-10, Math.min(20, (old == null ? 0 : old) + d));
+            cells.put(c, v);
+            while (cells.size() > 300) cells.remove(cells.keySet().iterator().next());
+        }
+
+        /** How good this frequency is around the current location (0 when unknown). */
+        public int localScore() {
+            LocationTracker lt = LocationTracker.get();
+            String c = lt.cell();
+            if (c == null) return 0;
+            Integer here = cells.get(c);
+            int sum = here == null ? 0 : here * 3;
+            for (String n : lt.neighbours()) {
+                Integer v = cells.get(n);
+                if (v != null) sum += v;
+            }
+            return sum;
+        }
     }
 
     public static final class Station {
@@ -72,12 +110,15 @@ public final class Store {
             return name.equals(n) || aliases.contains(n);
         }
 
-        /** Frequencies ordered best-first. */
+        /** Frequencies ordered best-first: best here, then best overall, then most recent. */
         public List<Freq> ranked() {
             List<Freq> l = new ArrayList<>(freqs);
-            Collections.sort(l, (a, b) -> a.score != b.score
-                    ? Integer.compare(b.score, a.score)
-                    : Long.compare(b.lastOk, a.lastOk));
+            Collections.sort(l, (a, b) -> {
+                int la = a.localScore(), lb = b.localScore();
+                if (la != lb) return Integer.compare(lb, la);
+                if (a.score != b.score) return Integer.compare(b.score, a.score);
+                return Long.compare(b.lastOk, a.lastOk);
+            });
             return l;
         }
 
@@ -155,9 +196,7 @@ public final class Store {
             Station owner = byFreq(raw);
             if (owner != null && owner.hasRds()) {
                 if (!owner.knowsName(name) && owner.aliases.size() < 20) owner.aliases.add(name);
-                Freq f = owner.find(raw);
-                f.score = Math.min(20, f.score + 1);
-                f.lastOk = System.currentTimeMillis();
+                owner.find(raw).good();
                 save();
                 return owner;
             }
@@ -202,7 +241,7 @@ public final class Store {
         }
         Freq f = st.find(raw);
         if (f == null) { f = new Freq(raw); st.freqs.add(f); }
-        if (pi != 0 || !name.isEmpty()) { f.score = Math.min(20, f.score + 1); f.lastOk = System.currentTimeMillis(); }
+        if (pi != 0 || !name.isEmpty()) f.good();
         stations.put(st.id, st);
         save();
         return st;
@@ -210,12 +249,12 @@ public final class Store {
 
     public void markBad(Station st, int raw) {
         Freq f = st.find(raw);
-        if (f != null) { f.score = Math.max(-10, f.score - 2); save(); }
+        if (f != null) { f.bad(); save(); }
     }
 
     public void markGood(Station st, int raw) {
         Freq f = st.find(raw);
-        if (f != null) { f.score = Math.min(20, f.score + 1); f.lastOk = System.currentTimeMillis(); save(); }
+        if (f != null) { f.good(); save(); }
     }
 
     public Station byPi(int pi) {
@@ -314,6 +353,11 @@ public final class Store {
                 fo.put("r", f.raw);
                 fo.put("s", f.score);
                 fo.put("t", f.lastOk);
+                if (!f.cells.isEmpty()) {
+                    JSONObject co = new JSONObject();
+                    for (Map.Entry<String, Integer> e : f.cells.entrySet()) co.put(e.getKey(), (int) e.getValue());
+                    fo.put("c", co);
+                }
                 fa.put(fo);
             }
             o.put("f", fa);
@@ -387,6 +431,11 @@ public final class Store {
                 Freq f = new Freq(fo.getInt("r"));
                 f.score = fo.optInt("s", 0);
                 f.lastOk = fo.optLong("t", 0);
+                JSONObject co = fo.optJSONObject("c");
+                if (co != null) {
+                    java.util.Iterator<String> it = co.keys();
+                    while (it.hasNext()) { String k = it.next(); f.cells.put(k, co.optInt(k, 0)); }
+                }
                 st.freqs.add(f);
             }
             stations.put(st.id, st);

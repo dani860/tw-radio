@@ -49,6 +49,16 @@ public class MainActivity extends Activity implements Controller.UiListener {
         applyTheme();
         buildUi();
         render();
+        if (LocationTracker.permitted(this)) LocationTracker.get().start(this);
+        else requestPermissions(new String[]{
+                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        LocationTracker.get().start(this);
     }
 
     private void applyTheme() {
@@ -556,15 +566,19 @@ public class MainActivity extends Activity implements Controller.UiListener {
         String[] items = {
                 "מעבר אוטומטי לתדר חזק יותר של אותה תחנה (ניסיוני)",
                 "שליטה מההגה: הבא/הקודם עוברים בין הכפתורים ברשימה",
-                "בהדלקה: להפעיל את הרדיו ברקע ולחזור לתחנה האחרונה"
+                "בהדלקה: להפעיל את הרדיו ברקע ולחזור לתחנה האחרונה",
+                "AF של הרדיו: מעבר אוטומטי לתדר חלופי של אותה תחנה",
+                "REG: להישאר בגרסה האזורית של התחנה"
         };
-        boolean[] checked = {store.autoFollow, store.wheelControl, store.autoResume};
+        boolean[] checked = {store.autoFollow, store.wheelControl, store.autoResume, core.afOn(), core.regOn()};
         new AlertDialog.Builder(this)
-                .setTitle("הגדרות")
+                .setTitle("הגדרות   ·   מיקום: " + LocationTracker.get().status)
                 .setMultiChoiceItems(items, checked, (d, w, on) -> {
                     if (w == 0) store.autoFollow = on;
                     else if (w == 1) store.wheelControl = on;
-                    else store.autoResume = on;
+                    else if (w == 2) store.autoResume = on;
+                    else if (w == 3) { core.setAf(on); return; }
+                    else { core.setReg(on); return; }
                     store.save();
                 })
                 .setNeutralButton("עוד…", (d, w) -> moreSettings())

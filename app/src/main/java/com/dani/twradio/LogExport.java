@@ -87,7 +87,10 @@ public final class LogExport {
                 .append(" · build ").append(Build.DISPLAY).append('\n');
         sb.append(String.format(Locale.US, "radio: connected=%b band=%d freq=%d ps=\"%s\" pi=%04X flags=0x%02X rds=0x%02X%n",
                 core.connected, core.band, core.freq, core.ps, core.pi, core.statusFlags, core.rdsFlags));
-        sb.append("range(1030): ").append(core.rangeInfo).append('\n');
+        sb.append("range(1030): ").append(core.rangeInfo)
+                .append(" · fm ").append(core.fmMin).append('-').append(core.fmMax)
+                .append(" · rdsUpdates=").append(core.rdsUpdates).append('\n');
+        sb.append("location: ").append(LocationTracker.get().status).append('\n');
         sb.append("messages: ").append(core.msgCount).append('\n');
         sb.append("stations learned: ").append(store.stations.size())
                 .append(" · directTune=").append(store.directTuneWorks).append('\n');

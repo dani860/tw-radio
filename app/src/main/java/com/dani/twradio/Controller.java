@@ -293,17 +293,45 @@ public final class Controller implements RadioCore.Listener {
 
     private long lastFollow = 0;
 
+    private String lastGoodCell = null;
+    private String lastBadCell = null;
+
+    /**
+     * While driving: whenever the car enters a new location cell, record whether
+     * the current frequency is heard well there (RDS still arriving) or not.
+     */
+    private void learnLocation() {
+        if (busy || scanning || core.freq <= 0) return;
+        String cell = LocationTracker.get().cell();
+        if (cell == null) return;
+        Store.Station st = currentStation();
+        if (st == null || !st.hasRds()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - core.lastFreqChange < 8000) return; // just tuned: give RDS time
+        boolean hasRds = core.pi != 0 || !core.ps.isEmpty();
+        boolean rdsOk = hasRds && (core.rdsUpdates < 3 || now - core.lastRdsTime < 6000);
+        String key = cell + "@" + core.freq;
+        if (rdsOk && !key.equals(lastGoodCell)) {
+            lastGoodCell = key;
+            store.markGood(st, core.freq);
+        } else if (core.rdsLostFor(12000) && !key.equals(lastBadCell)) {
+            lastBadCell = key;
+            store.markBad(st, core.freq);
+        }
+    }
+
     private final Runnable followTick = new Runnable() {
         @Override public void run() {
             core.post(this, 3000);
+            learnLocation();
             if (!store.autoFollow || busy || scanning || core.freq <= 0) return;
             Store.Station st = currentStation();
             if (st == null || st.freqs.size() < 2 || !st.hasRds()) return;
             long now = SystemClock.elapsedRealtime();
-            boolean rdsLost = now - Math.max(core.lastRdsTime, core.lastFreqChange) > 12000;
+            boolean rdsLost = core.rdsLostFor(12000) && now - core.lastFreqChange > 12000;
             if (rdsLost && now - lastFollow > 30000) {
                 lastFollow = now;
-                store.markBad(st, core.freq);
+                if (lastBadCell == null || !lastBadCell.endsWith("@" + core.freq)) store.markBad(st, core.freq);
                 core.log("RDS lost on " + core.freq + ", following station");
                 setStatus("הקליטה נחלשה – עובר לתדר אחר של " + st.label());
                 play(st);

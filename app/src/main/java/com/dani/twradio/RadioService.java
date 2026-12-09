@@ -35,6 +35,7 @@ public class RadioService extends Service {
         core.startWatchdog();
         Controller ctl = Controller.get(this);
         core.post(ctl::resumeLast, 4000);
+        LocationTracker.get().start(this);
     }
 
     @Override
