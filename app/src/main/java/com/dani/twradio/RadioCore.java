@@ -206,6 +206,7 @@ public final class RadioCore {
             lastRestore = now;
             restores++;
             log("guard: radio went off without a new source, switching it back on");
+            write(MSG_ACTIVITY, 192, 1);
             write(MSG_SOURCE, 1);
         }, 500);
     }
@@ -214,7 +215,15 @@ public final class RadioCore {
      * 1 in front and 129 when it goes to the background; 0 means "radio closed"
      * and made the radio go silent when we left for the home screen.
      */
-    public void setForeground(boolean fg) { write(MSG_ACTIVITY, 192, fg ? 1 : 129); }
+    /**
+     * Log 2026-12-13: every "background" report (40465,192,129) makes the MCU switch the
+     * radio off (769 a1=0), and 40448,1 alone does not bring it back; only 40465,192,1
+     * does. So while the radio should keep playing we never report "background".
+     */
+    public void setForeground(boolean fg) {
+        if (!fg && keepPlaying) { log("leaving the screen: radio keeps playing"); return; }
+        write(MSG_ACTIVITY, 192, fg ? 1 : 129);
+    }
     /** Verified: 1025,1,0 = seek up, 1025,1,1 = seek down. */
     public void seek(boolean up) { userCommands++; write(MSG_STATUS, 1, up ? 0 : 1); }
     /** Verified: 1025,2,0 = step up, 1025,2,1 = step down. */
