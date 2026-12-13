@@ -557,10 +557,10 @@ public final class Store {
         activeList = root.optInt("active", 0);
         autoFollow = root.optBoolean("follow", false);
         afWanted = root.optBoolean("afw", false);
-        JSONArray sa = root.optJSONArray("scannedAreas");
-        if (sa != null) for (int i = 0; i < sa.length(); i++) scannedAreas.add(sa.optString(i));
-        JSONArray oa = root.optJSONArray("offeredAreas");
-        if (oa != null) for (int i = 0; i < oa.length(); i++) offeredAreas.add(oa.optString(i));
+        JSONArray scA = root.optJSONArray("scannedAreas");
+        if (scA != null) for (int i = 0; i < scA.length(); i++) scannedAreas.add(scA.optString(i));
+        JSONArray ofA = root.optJSONArray("offeredAreas");
+        if (ofA != null) for (int i = 0; i < ofA.length(); i++) offeredAreas.add(ofA.optString(i));
         wheelControl = root.optBoolean("wheel", true);
         autoResume = root.optBoolean("resume", true);
         theme = root.optString("theme", "future");
