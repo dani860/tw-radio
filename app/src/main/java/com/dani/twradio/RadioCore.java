@@ -185,7 +185,30 @@ public final class RadioCore {
         }, 10000);
     }
 
-    public void takeAudio() { write(MSG_SOURCE, 1); }
+    public void takeAudio() { keepPlaying = true; write(MSG_SOURCE, 1); }
+
+    // ---------- background guard ----------
+    // Seen on the TS10 (log 2026-12-09): right after the app leaves the screen the MCU
+    // reports 769 a1=0 (radio off) although nobody chose another source. When that
+    // happens and the radio is still the selected source, switch it straight back on.
+    public boolean radioOn = false;        // last 769 report
+    public boolean sourceIsRadio = false;  // last 40448 echo: a1 == 1 means radio
+    public boolean keepPlaying = false;    // user wants radio until another source is chosen
+    private long lastRestore = 0;
+    public int restores = 0;
+
+    private void onRadioOff() {
+        if (!keepPlaying) return;
+        main.postDelayed(() -> {
+            long now = SystemClock.elapsedRealtime();
+            if (radioOn || !keepPlaying || !sourceIsRadio) return;
+            if (now - lastRestore < 8000) { log("guard: radio off again, not fighting it"); return; }
+            lastRestore = now;
+            restores++;
+            log("guard: radio went off without a new source, switching it back on");
+            write(MSG_SOURCE, 1);
+        }, 500);
+    }
     /**
      * Tells the system whether the radio screen is in front. The stock app sends
      * 1 in front and 129 when it goes to the background; 0 means "radio closed"
@@ -262,6 +285,18 @@ public final class RadioCore {
                     case 4: amMin = m.arg2; break;
                     case 5: fmStep = m.arg2; break;
                     case 6: amStep = m.arg2; break;
+                }
+                break;
+            case 769:
+                radioOn = m.arg1 != 0;
+                if (!radioOn) onRadioOff();
+                break;
+            case MSG_SOURCE:
+                sourceIsRadio = m.arg1 == 1;
+                if (!sourceIsRadio) {
+                    // the user picked music, Bluetooth etc.: stop guarding
+                    keepPlaying = false;
+                    log("source changed to " + m.arg1 + ", radio guard off");
                 }
                 break;
             case MSG_PRESET: {

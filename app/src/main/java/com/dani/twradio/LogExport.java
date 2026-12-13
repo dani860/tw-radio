@@ -90,6 +90,8 @@ public final class LogExport {
         sb.append("range(1030): ").append(core.rangeInfo)
                 .append(" · fm ").append(core.fmMin).append('-').append(core.fmMax).append(" step ").append(core.fmStep).append(" · region ").append(core.region)
                 .append(" · rdsUpdates=").append(core.rdsUpdates).append('\n');
+        sb.append("background guard: radioOn=").append(core.radioOn).append(" sourceIsRadio=").append(core.sourceIsRadio)
+                .append(" keepPlaying=").append(core.keepPlaying).append(" restores=").append(core.restores).append('\n');
         sb.append("location: ").append(LocationTracker.get().status).append('\n');
         sb.append("messages: ").append(core.msgCount).append('\n');
         sb.append("stations learned: ").append(store.stations.size())

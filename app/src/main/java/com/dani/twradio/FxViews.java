@@ -313,6 +313,8 @@ final class FxViews {
             p.setStrokeCap(Paint.Cap.ROUND);
         }
 
+        void setTint(int color) { p.setColor(color); invalidate(); }
+
         @Override protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             float u = 22 * s / 24f; // the sketch icons use a 24-unit box drawn at 22 px

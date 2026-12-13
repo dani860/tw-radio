@@ -37,7 +37,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private LinearLayout altRow, listBar, grid, nowCard;
     private TextView scanBtn;
     private boolean renderPending;
-    private FutureSkin skin;
+    private MainScreen skin;
     private boolean builtNight;
 
     @Override
@@ -125,8 +125,9 @@ public class MainActivity extends Activity implements Controller.UiListener {
     // =============================================================
 
     private void buildUi() {
-        if (T == Theme.FUTURE) {
-            skin = new FutureSkin(this, ctl);
+        // The final-spec main screen, the same layout in every theme.
+        if (true) {
+            skin = new MainScreen(this, ctl, T);
             setContentView(skin.build());
             freqText = null;
             return;
@@ -619,29 +620,97 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
+    /** One settings page in sections (final spec): reception, display, control, data, advanced. */
     void showSettings() {
+        String[] sections = {"קליטה", "תצוגה", "שליטה", "נתונים", "מתקדם"};
+        new AlertDialog.Builder(this)
+                .setTitle("הגדרות")
+                .setItems(sections, (d, w) -> {
+                    if (w == 0) receptionSettings();
+                    else if (w == 1) displaySettings();
+                    else if (w == 2) controlSettings();
+                    else if (w == 3) dataSettings();
+                    else moreMenu();
+                })
+                .setPositiveButton("סגור", null)
+                .show();
+    }
+
+    private void receptionSettings() {
         String[] items = {
-                "מעבר אוטומטי לתדר חזק יותר של אותה תחנה (ניסיוני)",
-                "שליטה מההגה: הבא/הקודם עוברים בין הכפתורים ברשימה",
-                "בהדלקה: להפעיל את הרדיו ברקע ולחזור לתחנה האחרונה",
                 "AF של הרדיו: מעבר אוטומטי לתדר חלופי של אותה תחנה",
                 "REG: להישאר בגרסה האזורית של התחנה",
+                "LOC: קליטה של תחנות חזקות בלבד",
+                "בחירת תדר חכמה: מעבר לתדר חזק יותר של אותה תחנה (ניסיוני)"
+        };
+        boolean[] checked = {core.afOn(), core.regOn(), (core.statusFlags & 0x08) != 0, store.autoFollow};
+        new AlertDialog.Builder(this)
+                .setTitle("קליטה   ·   מיקום: " + LocationTracker.get().status)
+                .setMultiChoiceItems(items, checked, (d, w, on) -> {
+                    if (w == 0) core.setAf(on);
+                    else if (w == 1) core.setReg(on);
+                    else if (w == 2) core.write(RadioCore.MSG_STATUS, 4, on ? 1 : 0);
+                    else { store.autoFollow = on; store.save(); }
+                })
+                .setPositiveButton("סגור", null)
+                .show();
+    }
+
+    private void displaySettings() {
+        String[] dn = {"אוטומטי לפי השעה", "יום", "לילה"};
+        String[] items = {
+                "ערכת נושא: " + T.title,
+                "יום / לילה: " + dn[store.dayNight],
+                "מספר כפתורים: " + store.slotCount,
+                "אנימציות: " + (store.animations ? "פועלות" : "כבויות")
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("תצוגה")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) chooseTheme();
+                    else if (w == 1) new AlertDialog.Builder(this).setTitle("יום / לילה")
+                            .setItems(dn, (d2, w2) -> { store.dayNight = w2; store.save(); rebuild(); }).show();
+                    else if (w == 2) new AlertDialog.Builder(this).setTitle("מספר כפתורים (6 בכל עמוד)")
+                            .setItems(new String[]{"6", "12", "18"}, (d2, w2) -> {
+                                store.slotCount = 6 * (w2 + 1);
+                                store.save();
+                                rebuild();
+                            }).show();
+                    else { store.animations = !store.animations; store.save(); rebuild(); }
+                })
+                .setPositiveButton("סגור", null)
+                .show();
+    }
+
+    private void controlSettings() {
+        String[] items = {
+                "מקשי ההגה: הבא/הקודם עוברים בין הכפתורים ברשימה",
+                "בהדלקה: להפעיל את הרדיו ולחזור לתחנה האחרונה",
                 "להציג את התחנה בבקרי המדיה של המערכת (ניסיוני)"
         };
-        boolean[] checked = {store.autoFollow, store.wheelControl, store.autoResume, core.afOn(), core.regOn(),
-                store.mediaSession};
+        boolean[] checked = {store.wheelControl, store.autoResume, store.mediaSession};
         new AlertDialog.Builder(this)
-                .setTitle("הגדרות   ·   מיקום: " + LocationTracker.get().status)
+                .setTitle("שליטה")
                 .setMultiChoiceItems(items, checked, (d, w, on) -> {
-                    if (w == 0) store.autoFollow = on;
-                    else if (w == 1) store.wheelControl = on;
-                    else if (w == 2) store.autoResume = on;
-                    else if (w == 3) { core.setAf(on); return; }
-                    else if (w == 4) { core.setReg(on); return; }
+                    if (w == 0) store.wheelControl = on;
+                    else if (w == 1) store.autoResume = on;
                     else store.mediaSession = on;
                     store.save();
                 })
-                .setNeutralButton("עוד…", (d, w) -> moreSettings())
+                .setNeutralButton("מיפוי מקשי ההגה…", (d, w) -> startActivity(new Intent(this, KeysActivity.class)))
+                .setPositiveButton("סגור", null)
+                .show();
+    }
+
+    private void dataSettings() {
+        String[] items = {"גיבוי התחנות והרשימות לקובץ", "שחזור מקובץ גיבוי", "מחק את כל התחנות שנלמדו"};
+        new AlertDialog.Builder(this)
+                .setTitle("נתונים")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) doBackup();
+                    else if (w == 1) startRestore();
+                    else confirmDeleteAll();
+                })
                 .setPositiveButton("סגור", null)
                 .show();
     }
@@ -791,6 +860,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     void moreMenu() {
         String[] items = {"הקלד תדר", "אבחון הרדיו", "יומן תקשורת", "מדריך קצר", "בדוק אם יש גרסה חדשה"};
+        // "מתקדם" in settings
         new AlertDialog.Builder(this)
                 .setItems(items, (d, w) -> {
                     if (w == 0) askFrequency();
