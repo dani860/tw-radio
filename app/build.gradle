@@ -6,8 +6,8 @@ android {
         applicationId 'com.dani.twradio'
         minSdk 26
         targetSdk 31
-        versionCode 15
-        versionName "1.0-beta4"
+        versionCode 16
+        versionName "1.0-beta5"
     }
     // Same signing key on every build, so a new APK installs over the old one
     // and keeps the stations. (A debug key: not a secret.)

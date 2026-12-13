@@ -208,6 +208,21 @@ public final class Store {
 
     private void fixUp() {
         for (Station s : stations.values()) mergeNeighbours(s);
+        // Buttons left pointing at an unnamed station that was later found to be a known
+        // one (bug in 1.0-beta4): point them at the station on that frequency again.
+        for (PresetList l : lists) {
+            for (int i = 0; i < l.size(); i++) {
+                String id = l.get(i);
+                if (id == null || stations.containsKey(id) || !id.startsWith("F:")) continue;
+                try {
+                    Station now = byFreq(Integer.parseInt(id.substring(2)));
+                    if (now == null) continue;
+                    if (l.slots.contains(now.id)) { l.slots.remove(i); i--; }
+                    else l.slots.set(i, now.id);
+                } catch (NumberFormatException ignored) { }
+            }
+            l.trim();
+        }
         if (lists.isEmpty()) lists.add(new PresetList("מועדפים"));
         if (activeList < 0 || activeList >= lists.size()) activeList = 0;
     }
@@ -230,7 +245,7 @@ public final class Store {
     // test 2026-12-13: GIMEL at 97.4, 97.5 and 97.6). Stations here sit on a 0.1 MHz grid,
     // so frequencies are rounded to it, and a station's frequencies closer than NEAR are one
     // transmitter: only its centre is kept. "Other frequencies" are real, distant transmitters.
-    public static final int NEAR = 20; // 0.2 MHz
+    public static final int NEAR = 10; // 0.1 MHz between neighbours of one transmitter
 
     /** FM to the 0.1 MHz grid; AM unchanged. */
     public static int snap(int raw) {
@@ -319,7 +334,11 @@ public final class Store {
             Freq f = o.find(raw);
             if (f != null && (pi != 0 || !name.isEmpty())) {
                 o.freqs.remove(f);
-                if (o.freqs.isEmpty() && o.id.startsWith("F:")) stations.remove(o.id);
+                if (o.freqs.isEmpty() && o.id.startsWith("F:")) {
+                    // the unnamed station was this one all along: its buttons now play this one
+                    stations.remove(o.id);
+                    renameRefs(o.id, st.id);
+                }
             }
         }
         Freq f = st.findNear(raw);
@@ -388,9 +407,17 @@ public final class Store {
         return n;
     }
 
+    /** Buttons pointing at a station that is now another one follow it; one button per station per list. */
     private void renameRefs(String from, String to) {
-        for (PresetList l : lists)
-            for (int i = 0; i < l.size(); i++) if (from.equals(l.get(i))) l.slots.set(i, to);
+        for (PresetList l : lists) {
+            boolean has = l.slots.contains(to);
+            for (int i = 0; i < l.size(); i++) {
+                if (!from.equals(l.get(i))) continue;
+                if (has) { l.slots.remove(i); i--; }
+                else { l.slots.set(i, to); has = true; }
+            }
+            l.trim();
+        }
         if (from.equals(currentStationId)) currentStationId = to;
     }
 
