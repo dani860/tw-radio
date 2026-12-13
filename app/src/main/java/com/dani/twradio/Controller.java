@@ -5,6 +5,7 @@ import android.os.SystemClock;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Radio logic on top of RadioCore: precise tuning with verification, playing a
@@ -159,9 +160,38 @@ public final class Controller implements RadioCore.Listener {
 
     // ================= playing merged stations =================
 
+    /**
+     * The station playing now. The name comes at once from what we know about this
+     * frequency (no waiting for RDS); when the PI arrives (~1 s) it is checked in the
+     * background, and a different PI (another area, another station) wins.
+     */
     public Store.Station currentStation() {
         Store.Station s = store.byFreq(core.freq);
+        if (core.pi != 0) {
+            Store.Station p = store.byPi(core.pi);
+            if (p != null) return p;
+            if (s != null && s.pi != 0 && s.pi != core.pi) return null; // not who we thought
+        }
         return s;
+    }
+
+    /** "2 of 3": position of the playing frequency among the station's frequencies. */
+    public int[] frequencyCounter() {
+        Store.Station st = currentStation();
+        if (st == null || st.freqs.size() < 2) return null;
+        List<Store.Freq> r = st.ranked();
+        Store.Freq here = st.findNear(core.freq);
+        int idx = here == null ? -1 : r.indexOf(here);
+        return new int[]{idx + 1, r.size()};
+    }
+
+    /** AF (the radio jumping by itself) is off unless the user asked for it. */
+    private boolean afApplied = false;
+
+    public void setAfWanted(boolean on) {
+        store.afWanted = on;
+        store.save();
+        core.setAf(on);
     }
 
     /** Plays a station, trying its frequencies best-first and confirming each with RDS. */
@@ -211,10 +241,11 @@ public final class Controller implements RadioCore.Listener {
         Store.Station st = currentStation();
         if (st == null || st.freqs.size() < 2) return;
         List<Store.Freq> r = st.ranked();
-        int idx = 0;
-        for (int i = 0; i < r.size(); i++) if (r.get(i).raw == core.freq) idx = i;
-        final int to = r.get((idx + 1) % r.size()).raw;
-        setStatus("עובר ל-" + RadioCore.formatFreq(to));
+        Store.Freq here = st.findNear(core.freq);
+        int idx = here == null ? -1 : r.indexOf(here);
+        final int next = (idx + 1) % r.size();
+        final int to = r.get(next).raw;
+        setStatus("תדר " + (next + 1) + " מתוך " + r.size() + ": " + RadioCore.formatFreq(to));
         tuneTo(to, ok -> core.post(() -> { if (!scanning) setStatus(""); }, 2500));
     }
 
@@ -271,6 +302,13 @@ public final class Controller implements RadioCore.Listener {
 
     @Override
     public void onRadioChanged() {
+        if (!afApplied && core.rdsSeen && core.connected && !scanning) {
+            afApplied = true;
+            if (core.afOn() != store.afWanted) {
+                core.log("AF -> " + (store.afWanted ? "on" : "off") + " (user setting)");
+                core.setAf(store.afWanted);
+            }
+        }
         if (!scanning && core.freq > 0 && (core.pi != 0 || !core.ps.isEmpty())) {
             if (core.freq != learnFreq || core.pi != learnPi
                     || !Store.normalize(core.ps).equals(Store.normalize(learnPs))) {
@@ -405,6 +443,7 @@ public final class Controller implements RadioCore.Listener {
         @Override public void run() {
             core.post(this, 3000);
             learnLocation();
+            checkNewArea();
             if (!store.autoFollow || busy || scanning || core.freq <= 0) return;
             Store.Station st = currentStation();
             if (st == null || st.freqs.size() < 2 || !st.hasRds()) return;
@@ -419,6 +458,45 @@ public final class Controller implements RadioCore.Listener {
             }
         }
     };
+
+    // ================= new area =================
+    // Entering a ~10 km area never scanned, where nothing we know is heard: offer a
+    // scan with a small button, only when parked (or the user taps it), once per area.
+
+    /** Area for which the "new area – scan?" button is showing, or null. */
+    public String newAreaOffer = null;
+
+    private void checkNewArea() {
+        LocationTracker lt = LocationTracker.get();
+        String area = lt.area();
+        if (newAreaOffer != null && !newAreaOffer.equals(area)) { newAreaOffer = null; changed(); }
+        if (area == null || scanning || busy || newAreaOffer != null) return;
+        if (store.scannedAreas.contains(area) || store.offeredAreas.contains(area)) return;
+        if (!lt.parked()) return;
+        boolean weak = core.freq <= 0 || core.rdsLostFor(10000) || !heardAroundHere();
+        if (!weak) return;
+        newAreaOffer = area;
+        store.offeredAreas.add(area);
+        while (store.offeredAreas.size() > 500) store.offeredAreas.remove(store.offeredAreas.iterator().next());
+        store.save();
+        core.log("new area " + area + ": offering a scan");
+        changed();
+    }
+
+    private boolean heardAroundHere() {
+        LocationTracker lt = LocationTracker.get();
+        String c = lt.cell();
+        if (c == null) return true;
+        java.util.Set<String> near = new java.util.HashSet<>(java.util.Arrays.asList(lt.neighbours()));
+        near.add(c);
+        for (Store.Station s : store.stations.values())
+            for (Store.Freq f : s.freqs)
+                for (Map.Entry<String, Integer> e : f.cells.entrySet())
+                    if (e.getValue() > 0 && near.contains(e.getKey())) return true;
+        return false;
+    }
+
+    public void dismissNewArea() { newAreaOffer = null; changed(); }
 
     // ================= scan =================
     //
@@ -444,6 +522,7 @@ public final class Controller implements RadioCore.Listener {
         scanResult = null;
         scanRetries = 0;
         scanLastFound = 0;
+        scanLastPi = 0;
         scanBackTo = core.freq;
         scanAfWasOn = core.afOn();
         if (scanAfWasOn) core.setAf(false); // AF would jump to other frequencies mid-scan
@@ -473,23 +552,46 @@ public final class Controller implements RadioCore.Listener {
             }
             scanRetries = 0;
             waitSettled(g, () -> {
-                int f = core.freq;
+                final int f = core.freq;
                 if (f <= scanPrev) { core.log("scan: wrapped at " + f); endScan(g); return; }
                 scanPrev = f;
-                if (scanLastFound == 0 || f - scanLastFound >= 10) {
-                    scanLastFound = f;
-                    Store.Station st = store.byFreq(f);
-                    if (st == null || (core.pi != 0 && st.pi != core.pi))
-                        st = store.observe(f, "", core.pi, core.isAm());
-                    if (!scanFound.contains(st.id)) scanFound.add(st.id);
-                    core.log("scan: found " + f + (core.pi != 0 ? " PI " + Integer.toHexString(core.pi) : ""));
-                    changed();
-                }
-                setStatus("סריקה: " + RadioCore.formatFreq(f) + " · נמצאו " + scanFound.size());
-                if (scanFound.size() >= 60) { endScan(g); return; }
-                core.post(() -> seekNext(g), 300);
+                // Deep scan: wait only for the PI (about a second), not for the name.
+                waitFor(() -> core.pi != 0 || core.freq != f, core.isAm() ? 10 : 1300, g, x -> {
+                    if (core.freq != f) { core.post(() -> seekNext(g), 100); return; }
+                    scanStop(f);
+                    setStatus("סריקה: " + RadioCore.formatFreq(f) + " · נמצאו " + scanFound.size());
+                    if (scanFound.size() >= 60) { endScan(g); return; }
+                    core.post(() -> seekNext(g), 200);
+                });
             });
         });
+    }
+
+    private int scanLastPi;
+
+    /**
+     * One stop of the scan. The same transmitter is heard on 2–3 neighbouring
+     * frequencies (97.4 / 97.5 / 97.6): a stop within 0.2 MHz of the last one with the
+     * same PI (or, without RDS, within 0.1) is that same station, and Store keeps only
+     * the middle frequency. A different PI right beside it is a real, different station.
+     */
+    private void scanStop(int raw) {
+        int f = Store.snap(raw);
+        int pi = core.pi;
+        boolean near = scanLastFound != 0 && f - scanLastFound <= Store.NEAR;
+        boolean same = near && (pi != 0 ? pi == scanLastPi : f - scanLastFound <= 10 && scanLastPi == 0);
+        Store.Station st;
+        if (pi != 0) st = store.observe(f, core.ps, pi, core.isAm());
+        else {
+            st = store.byFreq(f);
+            if (st == null) st = store.observe(f, "", 0, core.isAm());
+        }
+        core.log("scan: " + raw + (pi != 0 ? " PI " + Integer.toHexString(pi) : " no PI")
+                + (same ? " = same station as " + scanLastFound : ""));
+        scanLastFound = f;
+        scanLastPi = pi;
+        if (!scanFound.contains(st.id)) scanFound.add(st.id);
+        changed();
     }
 
     /**
@@ -514,7 +616,11 @@ public final class Controller implements RadioCore.Listener {
         scanning = false;
         busy = false;
         if (scanAfWasOn) core.setAf(true);
-        scanResult = new ArrayList<>(scanFound);
+        String area = LocationTracker.get().area();
+        if (area != null) { store.scannedAreas.add(area); store.save(); }
+        newAreaOffer = null;
+        scanResult = new ArrayList<>();
+        for (String id : scanFound) if (store.stations.containsKey(id) && !scanResult.contains(id)) scanResult.add(id);
         core.log("scan: done, " + scanFound.size() + " stations");
         setStatus("הסריקה הסתיימה: נמצאו " + scanFound.size() + " תחנות");
         // back to what was playing before the scan

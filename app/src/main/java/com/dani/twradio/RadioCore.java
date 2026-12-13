@@ -63,6 +63,7 @@ public final class RadioCore {
      *  (3+), their silence means reception was lost; if not, silence means nothing. */
     public int rdsUpdates = 0;
     public int statusFlags = 0;   // 1025/0: 0x8 LOC/DX, 0x10 stereo, 0x80 scanning
+    public boolean rdsSeen = false;   // got the radio's RDS settings at least once
     public int rdsFlags = 0;      // 1028 low 16 bits: 0x2 TA on, 0x4 REG, 0x20 TA, 0x40 AF, 0x80 TP
     public String rangeInfo = null; // last 1030 message (region, band limits, step), raw
     public int fmMin = 0, fmMax = 0;
@@ -325,6 +326,7 @@ public final class RadioCore {
             }
             case MSG_RDS: {
                 rdsFlags = m.arg1 & 0xFFFF;
+                rdsSeen = true;
                 int p = (m.arg1 >> 16) & 0xFFFF;
                 if (p != 0) {
                     pi = p;

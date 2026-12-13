@@ -656,7 +656,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         new AlertDialog.Builder(this)
                 .setTitle("קליטה   ·   מיקום: " + LocationTracker.get().status)
                 .setMultiChoiceItems(items, checked, (d, w, on) -> {
-                    if (w == 0) core.setAf(on);
+                    if (w == 0) ctl.setAfWanted(on);
                     else if (w == 1) core.setReg(on);
                     else if (w == 2) core.write(RadioCore.MSG_STATUS, 4, on ? 1 : 0);
                     else { store.autoFollow = on; store.save(); }

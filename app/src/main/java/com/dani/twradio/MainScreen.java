@@ -14,6 +14,10 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.text.InputType;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -51,7 +55,7 @@ final class MainScreen {
 
     private DialBar dial;
     private TextView name, freq, rt, status;
-    private TextView bandChip, stChip, afChip, locChip, altChip;
+    private TextView bandChip, stChip, afChip, locChip, altChip, areaChip;
     private LinearLayout tabs, presetRow, dots;
     private TextView scanLabel, bandLabel;
     private FxViews.IconView scanIcon;
@@ -140,7 +144,11 @@ final class MainScreen {
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
         flp.topMargin = px(6);
         now.addView(freq, flp);
-        freq.setOnClickListener(v -> a.askFrequency());
+        freq.setOnClickListener(v -> editInPlace(freq));
+        name.setOnClickListener(v -> {
+            Store.Station c = ctl.currentStation();
+            if (c == null && core.ps.isEmpty()) editInPlace(name); // name line shows the bare frequency
+        });
         rt = tv("", 19, bodyFace(), T.dim);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
         rlp.topMargin = px(8);
@@ -161,10 +169,13 @@ final class MainScreen {
         afChip = chip("AF");
         locChip = chip("LOC");
         altChip = chip("");
-        afChip.setOnClickListener(v -> core.setAf(!core.afOn()));
+        afChip.setOnClickListener(v -> ctl.setAfWanted(!core.afOn()));
         locChip.setOnClickListener(v -> core.write(RadioCore.MSG_STATUS, 4, (core.statusFlags & 0x08) != 0 ? 0 : 1));
         altChip.setOnClickListener(v -> ctl.nextFrequencyOfCurrent());
-        for (TextView t : new TextView[]{bandChip, stChip, afChip, locChip, altChip}) {
+        areaChip = chip("אזור חדש · לסרוק?");
+        areaChip.setOnClickListener(v -> ctl.startScan());
+        areaChip.setOnLongClickListener(v -> { ctl.dismissNewArea(); return true; });
+        for (TextView t : new TextView[]{bandChip, stChip, afChip, locChip, altChip, areaChip}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(36));
             lp.setMargins(px(5), 0, px(5), 0);
             chips.addView(t, lp);
@@ -230,6 +241,65 @@ final class MainScreen {
         f.setOnLongClickListener(v -> { core.takeAudio(); core.seek(up); return true; });
         f.setContentDescription(up ? "תדר למעלה" : "תדר למטה");
         return f;
+    }
+
+    // ---------------- inline frequency editing ----------------
+    private EditText editing;
+
+    /** Tapping the frequency turns it into a field right there, in the same look. */
+    private void editInPlace(TextView target) {
+        if (editing != null || core.freq <= 0) return;
+        final LinearLayout parent = (LinearLayout) target.getParent();
+        final int at = parent.indexOfChild(target);
+        final EditText e = new EditText(a);
+        e.setTypeface(target.getTypeface());
+        e.setTextSize(TypedValue.COMPLEX_UNIT_PX, target.getTextSize());
+        e.setTextColor(T.text);
+        e.setHintTextColor(FxViews.alpha(T.dim, 0.6f));
+        e.setGravity(Gravity.CENTER);
+        e.setTextDirection(View.TEXT_DIRECTION_LTR);
+        e.setBackground(box(FxViews.alpha(T.accent, 0.10f), 14, T.accent, 1.5f));
+        e.setPadding(px(12), 0, px(12), 0);
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        e.setText(RadioCore.formatFreq(core.freq));
+        e.selectAll();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        if (target.getLayoutParams() instanceof LinearLayout.LayoutParams)
+            lp.topMargin = ((LinearLayout.LayoutParams) target.getLayoutParams()).topMargin;
+        e.setMinWidth(px(220));
+        target.setVisibility(View.GONE);
+        parent.addView(e, at, lp);
+        editing = e;
+        final Runnable close = () -> {
+            if (editing != e) return;
+            editing = null;
+            InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.hideSoftInputFromWindow(e.getWindowToken(), 0);
+            parent.removeView(e);
+            target.setVisibility(View.VISIBLE);
+        };
+        e.setOnEditorActionListener((v, id, ev) -> {
+            String s = e.getText().toString().trim();
+            close.run();
+            try {
+                double val = Double.parseDouble(s);
+                int raw = val < 200 ? (int) Math.round(val * 100) : (int) Math.round(val);
+                if (RadioCore.isFmRaw(raw)) raw = Store.snap(raw);
+                ctl.tuneTo(raw, null);
+            } catch (Exception ignored) {
+                Toast.makeText(a, "תדר לא תקין", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
+        e.setOnFocusChangeListener((v, has) -> { if (!has) close.run(); });
+        e.requestFocus();
+        e.post(() -> {
+            InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.showSoftInput(e, InputMethodManager.SHOW_IMPLICIT);
+        });
     }
 
     private TextView chip(String text) {
@@ -311,6 +381,11 @@ final class MainScreen {
             name.setText("אין חיבור לרדיו");
             name.setTextColor(T.warn);
             freq.setText("");
+        } else if ((label == null || label.isEmpty()) && Seed.guess(core.freq) != null) {
+            // never heard here yet: the built-in list's guess until RDS confirms it
+            name.setText(Seed.guess(core.freq));
+            name.setTextColor(T.dim);
+            freq.setText(f + "  ·  מהרשימה המובנית");
         } else if (label == null || label.isEmpty()) {
             name.setText(core.freq > 0 ? RadioCore.formatFreq(core.freq) : "---");
             name.setTextColor(T.text);
@@ -331,14 +406,19 @@ final class MainScreen {
         setChip(stChip, "ST", (core.statusFlags & 0x10) != 0, false);
         setChip(afChip, "AF", core.afOn(), false);
         setChip(locChip, "LOC", (core.statusFlags & 0x08) != 0, false);
-        int other = 0;
-        if (cur != null && cur.freqs.size() > 1)
-            for (Store.Freq fr : cur.ranked()) if (fr.raw != core.freq) { other = fr.raw; break; }
-        if (other > 0) {
-            setChip(altChip, "עוד תדר: " + RadioCore.formatFreq(other), true, true);
+        int[] fc = ctl.frequencyCounter();
+        if (fc != null) {
+            setChip(altChip, "עוד תדר  " + Math.max(1, fc[0]) + " מתוך " + fc[1] + "  ›", true, true);
             altChip.setVisibility(View.VISIBLE);
         } else {
             altChip.setVisibility(View.GONE);
+        }
+
+        if (ctl.newAreaOffer != null && !ctl.scanning) {
+            setChip(areaChip, "אזור חדש · לסרוק?", true, true);
+            areaChip.setVisibility(View.VISIBLE);
+        } else {
+            areaChip.setVisibility(View.GONE);
         }
 
         // bottom bar

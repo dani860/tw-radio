@@ -106,6 +106,16 @@ public final class Store {
             return null;
         }
 
+        /** This frequency, or one of this station's within 0.2 MHz of it (FM). */
+        public Freq findNear(int raw) {
+            Freq f = find(raw);
+            if (f != null || !RadioCore.isFmRaw(raw)) return f;
+            Freq best = null;
+            for (Freq x : freqs)
+                if (Math.abs(x.raw - raw) <= NEAR && (best == null || Math.abs(x.raw - raw) < Math.abs(best.raw - raw))) best = x;
+            return best;
+        }
+
         public boolean knowsName(String n) {
             return name.equals(n) || aliases.contains(n);
         }
@@ -161,6 +171,11 @@ public final class Store {
     public final List<PresetList> lists = new ArrayList<>();
     public int activeList = 0;
     public boolean autoFollow = false;
+    /** The radio's own AF (automatic frequency jumping): off unless the user turns it on. */
+    public boolean afWanted = false;
+    /** ~10 km areas already scanned, and areas where a scan was already offered. */
+    public final java.util.Set<String> scannedAreas = new java.util.LinkedHashSet<>();
+    public final java.util.Set<String> offeredAreas = new java.util.LinkedHashSet<>();
     public boolean wheelControl = true;
     public boolean autoResume = true;     // after start-up / wake: tune back to the last station
     public String theme = "future";       // "future" or "classic"
@@ -192,6 +207,7 @@ public final class Store {
     }
 
     private void fixUp() {
+        for (Station s : stations.values()) mergeNeighbours(s);
         if (lists.isEmpty()) lists.add(new PresetList("מועדפים"));
         if (activeList < 0 || activeList >= lists.size()) activeList = 0;
     }
@@ -209,7 +225,49 @@ public final class Store {
      * Records that {@code raw} carries a station with the given RDS name / PI.
      * Returns the station it was filed under.
      */
+    // ---------------- adjacent frequencies ----------------
+    // A strong FM station is also heard 0.05–0.2 MHz beside its real frequency (log and
+    // test 2026-12-13: GIMEL at 97.4, 97.5 and 97.6). Stations here sit on a 0.1 MHz grid,
+    // so frequencies are rounded to it, and a station's frequencies closer than NEAR are one
+    // transmitter: only its centre is kept. "Other frequencies" are real, distant transmitters.
+    public static final int NEAR = 20; // 0.2 MHz
+
+    /** FM to the 0.1 MHz grid; AM unchanged. */
+    public static int snap(int raw) {
+        return RadioCore.isFmRaw(raw) ? Math.round(raw / 10f) * 10 : raw;
+    }
+
+    /** Keeps one frequency per cluster of adjacent ones: the middle one, else the best known. */
+    void mergeNeighbours(Station st) {
+        for (Freq f : st.freqs) f.raw = snap(f.raw);
+        java.util.List<Freq> sorted = new ArrayList<>(st.freqs);
+        Collections.sort(sorted, (x, y) -> Integer.compare(x.raw, y.raw));
+        java.util.List<Freq> keep = new ArrayList<>();
+        int i = 0;
+        while (i < sorted.size()) {
+            int j = i;
+            while (j + 1 < sorted.size() && RadioCore.isFmRaw(sorted.get(j + 1).raw)
+                    && sorted.get(j + 1).raw - sorted.get(j).raw <= NEAR) j++;
+            java.util.List<Freq> cl = sorted.subList(i, j + 1);
+            Freq best = cl.get(0);
+            if (cl.size() >= 3) best = cl.get(cl.size() / 2);
+            else for (Freq f : cl) if (f.score > best.score) best = f;
+            for (Freq f : cl) if (f != best) {
+                best.score = Math.max(best.score, f.score);
+                best.lastOk = Math.max(best.lastOk, f.lastOk);
+                for (Map.Entry<String, Integer> e : f.cells.entrySet())
+                    if (!best.cells.containsKey(e.getKey()) || best.cells.get(e.getKey()) < e.getValue())
+                        best.cells.put(e.getKey(), e.getValue());
+            }
+            keep.add(best);
+            i = j + 1;
+        }
+        st.freqs.clear();
+        st.freqs.addAll(keep);
+    }
+
     public Station observe(int raw, String ps, int pi, boolean am) {
+        raw = snap(raw);
         String name = normalize(ps);
         Station st = null;
         if (pi != 0) st = byPi(pi);
@@ -264,9 +322,10 @@ public final class Store {
                 if (o.freqs.isEmpty() && o.id.startsWith("F:")) stations.remove(o.id);
             }
         }
-        Freq f = st.find(raw);
+        Freq f = st.findNear(raw);
         if (f == null) { f = new Freq(raw); st.freqs.add(f); }
         if (pi != 0 || !name.isEmpty()) f.good();
+        mergeNeighbours(st);
         stations.put(st.id, st);
         save();
         return st;
@@ -293,8 +352,10 @@ public final class Store {
         return null;
     }
 
+    /** The station on this frequency, or on a frequency right next to it (same transmitter). */
     public Station byFreq(int raw) {
         for (Station s : stations.values()) if (s.find(raw) != null) return s;
+        for (Station s : stations.values()) if (s.findNear(raw) != null) return s;
         return null;
     }
 
@@ -401,6 +462,9 @@ public final class Store {
         root.put("lists", la);
         root.put("active", activeList);
         root.put("follow", autoFollow);
+        root.put("afw", afWanted);
+        root.put("scannedAreas", new JSONArray(scannedAreas));
+        root.put("offeredAreas", new JSONArray(offeredAreas));
         root.put("wheel", wheelControl);
         root.put("resume", autoResume);
         root.put("theme", theme);
@@ -492,6 +556,11 @@ public final class Store {
         }
         activeList = root.optInt("active", 0);
         autoFollow = root.optBoolean("follow", false);
+        afWanted = root.optBoolean("afw", false);
+        JSONArray sa = root.optJSONArray("scannedAreas");
+        if (sa != null) for (int i = 0; i < sa.length(); i++) scannedAreas.add(sa.optString(i));
+        JSONArray oa = root.optJSONArray("offeredAreas");
+        if (oa != null) for (int i = 0; i < oa.length(); i++) offeredAreas.add(oa.optString(i));
         wheelControl = root.optBoolean("wheel", true);
         autoResume = root.optBoolean("resume", true);
         theme = root.optString("theme", "future");

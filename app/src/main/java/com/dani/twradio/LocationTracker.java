@@ -84,6 +84,17 @@ public final class LocationTracker implements LocationListener {
         return r;
     }
 
+    /** Metres per second from the last fix, -1 when unknown. */
+    public float speed = -1;
+
+    /** A wider area (about 10 km) for "have we scanned around here?". */
+    public String area() {
+        if (!valid()) return null;
+        return key(Math.floorDiv(cy, 5), Math.floorDiv(cx, 5));
+    }
+
+    public boolean parked() { return speed >= 0 && speed < 1.5f; }
+
     public boolean valid() {
         return fixTime > 0 && System.currentTimeMillis() - fixTime < MAX_AGE_MS;
     }
@@ -100,6 +111,7 @@ public final class LocationTracker implements LocationListener {
         cy = y;
         cx = x;
         fixTime = System.currentTimeMillis();
+        speed = l.hasSpeed() ? l.getSpeed() : -1;
         status = String.format(Locale.US, "משבצת %d:%d", y, x);
         if (moved) RadioCore.get().log("location: cell " + key(y, x));
     }
