@@ -187,6 +187,13 @@ public final class RadioCore {
 
     public void takeAudio() { keepPlaying = true; write(MSG_SOURCE, 1); }
 
+    /** Like Back in the stock radio: stop guarding and let the MCU switch the radio off. */
+    public void radioOff() {
+        keepPlaying = false;
+        log("radio off (back / closed)");
+        write(MSG_ACTIVITY, 192, 129);
+    }
+
     // ---------- background guard ----------
     // Seen on the TS10 (log 2026-12-09): right after the app leaves the screen the MCU
     // reports 769 a1=0 (radio off) although nobody chose another source. When that

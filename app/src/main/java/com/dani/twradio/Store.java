@@ -130,10 +130,29 @@ public final class Store {
         public boolean hasRds() { return pi != 0 || !name.isEmpty(); }
     }
 
+    /** A list of station buttons. No fixed size: it grows as stations are saved. */
     public static final class PresetList {
         public String name;
-        public final String[] slots = new String[SLOTS];
+        public final java.util.ArrayList<String> slots = new java.util.ArrayList<>();
         PresetList(String name) { this.name = name; }
+
+        public int size() { return slots.size(); }
+
+        public String get(int i) { return i >= 0 && i < slots.size() ? slots.get(i) : null; }
+
+        public void set(int i, String id) {
+            while (slots.size() <= i) slots.add(null);
+            slots.set(i, id);
+            trim();
+        }
+
+        /** Index of the first empty button, or the end of the list. */
+        public int firstEmpty() {
+            int i = slots.indexOf(null);
+            return i < 0 ? slots.size() : i;
+        }
+
+        void trim() { while (!slots.isEmpty() && slots.get(slots.size() - 1) == null) slots.remove(slots.size() - 1); }
     }
 
     // ---------------- data ----------------
@@ -310,14 +329,14 @@ public final class Store {
 
     private void renameRefs(String from, String to) {
         for (PresetList l : lists)
-            for (int i = 0; i < SLOTS; i++) if (from.equals(l.slots[i])) l.slots[i] = to;
+            for (int i = 0; i < l.size(); i++) if (from.equals(l.get(i))) l.slots.set(i, to);
         if (from.equals(currentStationId)) currentStationId = to;
     }
 
     public void deleteStation(String id) {
         stations.remove(id);
         for (PresetList l : lists)
-            for (int i = 0; i < SLOTS; i++) if (id.equals(l.slots[i])) l.slots[i] = null;
+            { for (int i = 0; i < l.size(); i++) if (id.equals(l.get(i))) l.slots.set(i, null); l.trim(); }
         save();
     }
 
@@ -464,11 +483,12 @@ public final class Store {
             JSONObject o = la.getJSONObject(i);
             PresetList l = new PresetList(o.optString("name", "רשימה"));
             JSONArray slots = o.optJSONArray("slots");
-            if (slots != null) for (int j = 0; j < Math.min(SLOTS, slots.length()); j++) {
+            if (slots != null) for (int j = 0; j < slots.length(); j++) {
                 String id = slots.optString(j, "");
-                l.slots[j] = id.isEmpty() ? null : id;
+                l.slots.add(id.isEmpty() ? null : id);
             }
-            lists.add(l);
+            l.trim();
+                lists.add(l);
         }
         activeList = root.optInt("active", 0);
         autoFollow = root.optBoolean("follow", false);

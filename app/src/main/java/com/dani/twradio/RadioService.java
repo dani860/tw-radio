@@ -37,6 +37,15 @@ public class RadioService extends Service {
         return START_STICKY;
     }
 
+    /** Swiped away from the recent-apps list: switch the radio off and stop. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        RadioCore.get().radioOff();
+        stopForeground(true);
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public IBinder onBind(Intent intent) { return null; }
 }

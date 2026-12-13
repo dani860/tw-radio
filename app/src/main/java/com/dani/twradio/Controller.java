@@ -221,7 +221,7 @@ public final class Controller implements RadioCore.Listener {
     // ================= preset lists =================
 
     public void playSlot(int slot) {
-        String id = store.active().slots[slot];
+        String id = store.active().get(slot);
         if (id == null) return;
         play(store.stations.get(id));
     }
@@ -230,12 +230,12 @@ public final class Controller implements RadioCore.Listener {
         Store.PresetList l = store.active();
         int cur = -1;
         Store.Station now = currentStation();
-        int count = store.slotCount;
+        int count = l.size();
         for (int i = 0; i < count; i++)
-            if (now != null && now.id.equals(l.slots[i])) cur = i;
+            if (now != null && now.id.equals(l.get(i))) cur = i;
         for (int n = 1; n <= count; n++) {
             int i = ((cur + (forward ? n : -n)) % count + count) % count;
-            if (l.slots[i] != null && store.stations.containsKey(l.slots[i])) {
+            if (l.get(i) != null && store.stations.containsKey(l.get(i))) {
                 playSlot(i);
                 return;
             }
@@ -248,7 +248,7 @@ public final class Controller implements RadioCore.Listener {
         if (core.freq <= 0) return null;
         Store.Station st = currentStation();
         if (st == null) st = store.observe(core.freq, core.ps, core.pi, core.isAm());
-        store.active().slots[slot] = st.id;
+        store.active().set(slot, st.id);
         store.save();
         changed();
         return st;
@@ -529,19 +529,16 @@ public final class Controller implements RadioCore.Listener {
         endScan(gen);
     }
 
-    /** Saves the last scan as new lists (one list per {@code store.slotCount} stations). */
+    /** Saves the last scan as one new list. */
     public int saveScanAsLists(String name) {
         List<String> ids = scanResult;
         scanResult = null;
         if (ids == null || ids.isEmpty()) return 0;
-        int per = store.slotCount, made = 0;
-        int parts = (ids.size() + per - 1) / per;
-        for (int p = 0; p < parts; p++) {
-            Store.PresetList l = new Store.PresetList(parts == 1 ? name : name + " " + (p + 1));
-            for (int i = 0; i < per && p * per + i < ids.size(); i++) l.slots[i] = ids.get(p * per + i);
-            store.lists.add(l);
-            made++;
-        }
+        // one list with every station found (lists have no size limit)
+        Store.PresetList l = new Store.PresetList(name);
+        l.slots.addAll(ids);
+        store.lists.add(l);
+        int made = 1;
         store.activeList = store.lists.size() - made;
         store.save();
         changed();

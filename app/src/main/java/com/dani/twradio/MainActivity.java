@@ -110,6 +110,13 @@ public class MainActivity extends Activity implements Controller.UiListener {
         super.onPause();
     }
 
+    /** Back on the main screen closes the radio, as in the stock app. Home keeps it playing. */
+    @Override
+    public void onBackPressed() {
+        core.radioOff();
+        finish();
+    }
+
     @Override public void onStateChanged() { scheduleRender(); }
 
     @Override public void onStatus(String text) { scheduleRender(); }
@@ -343,9 +350,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         FrameLayout f = new FrameLayout(this);
         f.setPadding(dp(20), dp(8), dp(20), 0);
         f.addView(e);
-        int per = store.slotCount;
-        String more = found.size() > per
-                ? " הן יתחלקו ל-" + ((found.size() + per - 1) / per) + " רשימות של " + per + " כפתורים." : "";
+        String more = "";
         scanDialog = new AlertDialog.Builder(this)
                 .setTitle("נמצאו " + found.size() + " תחנות")
                 .setMessage("לשמור את כולן כרשימה חדשה? הרשימות הקיימות לא ישתנו." + more
@@ -381,7 +386,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             LinearLayout row = new LinearLayout(this);
             for (int c = 0; c < cols; c++) {
                 final int slot = r * cols + c;
-                String id = list.slots[slot];
+                String id = list.get(slot);
                 Store.Station st = id == null ? null : store.stations.get(id);
                 boolean playing = st != null && cur != null && st.id.equals(cur.id);
                 row.addView(slotView(slot, st, playing), cellParams());
@@ -454,7 +459,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         }
         items.add("בחר תחנה מהרשימה המלאה");
         acts.add(() -> pickStation(s -> {
-            store.active().slots[slot] = s.id;
+            store.active().set(slot, s.id);
             store.save();
             render();
         }));
@@ -462,7 +467,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             items.add("שנה שם");
             acts.add(() -> askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); }));
             items.add("נקה את הכפתור");
-            acts.add(() -> { store.active().slots[slot] = null; store.save(); render(); });
+            acts.add(() -> { store.active().set(slot, null); store.save(); render(); });
         }
         new AlertDialog.Builder(this)
                 .setTitle("כפתור " + (slot + 1))
@@ -480,7 +485,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     if (w == 0) askText("שם הרשימה", l.name, s -> { l.name = s; store.save(); render(); });
                     else if (w == 1) {
                         Store.PresetList c = new Store.PresetList(l.name + " (עותק)");
-                        System.arraycopy(l.slots, 0, c.slots, 0, Store.SLOTS);
+                        c.slots.addAll(l.slots);
                         store.lists.add(c);
                         store.activeList = store.lists.size() - 1;
                         store.save();
@@ -560,13 +565,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     if (w == 0) ctl.play(st);
                     else if (w == 1) {
                         Store.PresetList l = store.active();
-                        for (int i = 0; i < Store.SLOTS; i++) if (l.slots[i] == null) {
-                            l.slots[i] = st.id;
-                            store.save();
-                            render();
-                            return;
-                        }
-                        toastDialog("הרשימה מלאה. לחץ לחיצה ארוכה על כפתור כדי להחליף אותו.");
+                        l.set(l.firstEmpty(), st.id);
+                        store.save();
+                        render();
+                        toastDialog("נוספה לרשימה \"" + l.name + "\".");
                     } else if (w == 2) {
                         askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); });
                     } else if (w == 3) {
@@ -668,7 +670,6 @@ public class MainActivity extends Activity implements Controller.UiListener {
         String[] items = {
                 "ערכת נושא: " + T.title,
                 "יום / לילה: " + dn[store.dayNight],
-                "מספר כפתורים: " + store.slotCount,
                 "אנימציות: " + (store.animations ? "פועלות" : "כבויות")
         };
         new AlertDialog.Builder(this)
@@ -677,12 +678,6 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     if (w == 0) chooseTheme();
                     else if (w == 1) new AlertDialog.Builder(this).setTitle("יום / לילה")
                             .setItems(dn, (d2, w2) -> { store.dayNight = w2; store.save(); rebuild(); }).show();
-                    else if (w == 2) new AlertDialog.Builder(this).setTitle("מספר כפתורים (6 בכל עמוד)")
-                            .setItems(new String[]{"6", "12", "18"}, (d2, w2) -> {
-                                store.slotCount = 6 * (w2 + 1);
-                                store.save();
-                                rebuild();
-                            }).show();
                     else { store.animations = !store.animations; store.save(); rebuild(); }
                 })
                 .setPositiveButton("סגור", null)

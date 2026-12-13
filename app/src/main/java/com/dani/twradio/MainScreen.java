@@ -273,7 +273,10 @@ final class MainScreen {
         }
     }
 
-    private int pages() { return Math.max(1, (store.slotCount + PER_PAGE - 1) / PER_PAGE); }
+    /** Buttons shown: every saved one plus one empty "+" at the end (at least one page). */
+    private int buttons() { return Math.max(PER_PAGE, store.active().size() + 1); }
+
+    private int pages() { return (buttons() + PER_PAGE - 1) / PER_PAGE; }
 
     private void turnPage(int dir) {
         int n = pages();
@@ -383,8 +386,8 @@ final class MainScreen {
         StringBuilder key = new StringBuilder().append(store.activeList).append('/').append(page).append('/')
                 .append(cur == null ? "-" : cur.id).append('/');
         int first = page * PER_PAGE;
-        for (int i = first; i < first + PER_PAGE && i < Store.SLOTS; i++) {
-            String id = list.slots[i];
+        for (int i = first; i < first + PER_PAGE; i++) {
+            String id = list.get(i);
             Store.Station st = id == null ? null : store.stations.get(id);
             key.append(st == null ? "-" : st.id + ":" + st.label() + ":" + st.bestFreq()).append(';');
         }
@@ -393,7 +396,7 @@ final class MainScreen {
             lastCards = k;
             presetRow.removeAllViews();
             for (int i = first; i < first + PER_PAGE; i++) {
-                View card = i < store.slotCount && i < Store.SLOTS ? card(i, list, cur) : new View(a);
+                View card = i < buttons() ? card(i, list, cur) : new View(a);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
                 lp.setMargins(px(6), 0, px(6), 0);
                 presetRow.addView(card, lp);
@@ -401,6 +404,18 @@ final class MainScreen {
         }
         dots.removeAllViews();
         dots.setVisibility(n > 1 ? View.VISIBLE : View.INVISIBLE);
+        if (n > 6) {
+            // many pages: ‹  page 3 of 8  ›
+            TextView prev = tv("‹", 24, bodyFace(), T.text);
+            prev.setOnClickListener(v -> turnPage(-1));
+            TextView next = tv("›", 24, bodyFace(), T.text);
+            next.setOnClickListener(v -> turnPage(1));
+            TextView label = tv("עמוד " + (page + 1) + " מתוך " + n + "  ·  " + list.size() + " תחנות", 15, bodyFace(), T.dim);
+            dots.addView(prev, new LinearLayout.LayoutParams(px(60), -1));
+            dots.addView(label, new LinearLayout.LayoutParams(-2, -1));
+            dots.addView(next, new LinearLayout.LayoutParams(px(60), -1));
+            return;
+        }
         for (int p = 0; p < n; p++) {
             final int target = p;
             FrameLayout hit = new FrameLayout(a);
@@ -416,7 +431,7 @@ final class MainScreen {
     }
 
     private View card(final int slot, Store.PresetList list, Store.Station cur) {
-        String id = list.slots[slot];
+        String id = list.get(slot);
         final Store.Station st = id == null ? null : store.stations.get(id);
         boolean on = st != null && cur != null && st.id.equals(cur.id);
 
