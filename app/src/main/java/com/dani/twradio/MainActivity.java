@@ -530,8 +530,11 @@ public class MainActivity extends Activity implements Controller.UiListener {
         return names;
     }
 
+    private boolean sortByFreq = false;
+
     void showDirectory() {
         final List<Store.Station> all = store.sortedStations();
+        if (sortByFreq) java.util.Collections.sort(all, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
         if (all.isEmpty()) {
             toastDialog("עדיין אין תחנות. הפעל \"סריקה חכמה\" או האזן לתחנות כדי שיתווספו אוטומטית.");
             return;
@@ -539,6 +542,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
         new AlertDialog.Builder(this)
                 .setTitle("כל התחנות (" + all.size() + ")  – כל תחנה מרוכזת עם כל התדרים שלה")
                 .setItems(describe(all), (d, w) -> stationMenu(all.get(w)))
+                .setNeutralButton(sortByFreq ? "מיון לפי שם" : "מיון לפי תדר", (d, w) -> {
+                    sortByFreq = !sortByFreq;
+                    showDirectory();
+                })
                 .setNegativeButton("סגור", null)
                 .show();
     }
@@ -874,15 +881,16 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     void showGuide() {
         String g = "מדריך קצר\n\n"
-                + "• כפתורי התחנות: לחיצה מנגנת. לחיצה ארוכה: שמירת מה שמתנגן, בחירת תחנה, שינוי שם.\n\n"
-                + "• רשימות: למעלה. לחיצה עוברת רשימה, לחיצה ארוכה משנה שם / משכפלת / מוחקת, + מוסיף רשימה.\n\n"
-                + "• תחנה אחת – כמה תדרים: האפליקציה מרכזת כל תחנה עם כל התדרים שלה, ומנגנת בתדר הטוב ביותר למקום שבו אתה נמצא. "
-                + "לחיצה על הכרטיס הגדול עוברת לתדר אחר של אותה תחנה. על הקו של התדרים אפשר ללחוץ על עיגול כדי לעבור לתדר הזה.\n\n"
-                + "• סריקה חכמה (זכוכית מגדלת): עוברת על כל התחום ובונה את רשימת התחנות. לא נוגעת בתחנות השמורות של הרדיו המקורי.\n\n"
-                + "• כל התחנות (שלושה קווים): כל תחנה עם התדרים שלה. לחיצה על תחנה: ניגון, שם, צבע, מיזוג עם תחנה אחרת, הפרדת תדר.\n\n"
-                + "• הגדרות: מעבר אוטומטי לתדר חזק יותר, שליטה מההגה, חזרה לתחנה האחרונה בהדלקה, AF ו-REG. "
-                + "ב\"עוד…\": ערכת נושא, יום/לילה, מספר כפתורים, מקשי ההגה, גיבוי ושחזור.\n\n"
-                + "• אם משהו לא עובד: ⋯ ← אבחון הרדיו ← הפעל בדיקה ← שמור יומן לקובץ, ושלח את הקובץ מהתיקייה Download/TwRadio.";
+                + "• פס התדרים למעלה: גוררים כדי לכוון. הנקודות מסמנות תחנות מוכרות.\n\n"
+                + "• החצים בצדדים: לחיצה קצרה מזיזה 0.1, לחיצה ארוכה מחפשת את התחנה הבאה.\n\n"
+                + "• נגיעה בתדר שמתחת לשם התחנה: הקלדת תדר.\n\n"
+                + "• התג \"עוד תדר\": עובר לתדר אחר של אותה תחנה. AF ו-LOC: נגיעה מדליקה או מכבה.\n\n"
+                + "• רשימות: נגיעה מחליפה רשימה, לחיצה ארוכה משנה שם / משכפלת / מוחקת, \"+ רשימה\" מוסיף.\n\n"
+                + "• כפתורי התחנות: לחיצה מנגנת, לחיצה ארוכה שומרת כאן את מה שמתנגן. "
+                + "לחיצה ארוכה על הכפתור של התחנה שמתנגנת עכשיו: שינוי שם, ניקוי, בחירה מהרשימה. "
+                + "החלקה הצידה או הנקודות: עוד עמודים.\n\n"
+                + "• למטה: כל התחנות · סריקה · בנד · אקולייזר · הגדרות.\n\n"
+                + "• אם משהו לא עובד: הגדרות ← מתקדם ← אבחון הרדיו ← שמור יומן לקובץ, ושלח את הקובץ מהתיקייה Download/TwRadio.";
         ScrollView sv = new ScrollView(this);
         TextView t = text(g, 17, Color.WHITE, false);
         t.setGravity(Gravity.START);
