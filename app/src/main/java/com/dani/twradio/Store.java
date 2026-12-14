@@ -416,17 +416,13 @@ public final class Store {
                 }
             }
         }
+        // Added as heard; mergeNeighbours then joins it to its neighbour if they were heard
+        // in the same place (an echo), or keeps it as a real transmitter of its own.
         Freq f = st.find(raw);
         if (f == null) {
-            Freq near = st.findNear(raw);
-            String cell = LocationTracker.get().cell();
-            if (near != null && (cell == null || near.cells.isEmpty() || near.cells.containsKey(cell))) {
-                f = near; // the echo of a frequency heard here: same transmitter
-            } else {
-                f = new Freq(raw); // heard on its own here: a real transmitter
-                st.freqs.add(f);
-                st.ghosts.remove(raw);
-            }
+            f = new Freq(raw);
+            st.freqs.add(f);
+            st.ghosts.remove(raw);
         }
         if (pi != 0 || !name.isEmpty()) f.good();
         mergeNeighbours(st);
