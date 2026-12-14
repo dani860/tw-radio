@@ -402,7 +402,16 @@ public final class Controller implements RadioCore.Listener {
         if (SystemClock.elapsedRealtime() - core.lastFreqChange < 15000) return false;
         if (unnamedDismissed.contains(core.freq)) return false;
         Store.Station st = currentStation();
-        return st == null || st.id.startsWith("F:");
+        if (st != null && st.hasRds()) return false;
+        // known code for this frequency and that station is known: join it without asking
+        Store.Station known = Seed.pi(core.freq) != 0 ? store.byPi(Seed.pi(core.freq)) : null;
+        if (known != null) {
+            store.attachFreq(known, core.freq);
+            core.log(core.freq + " joined to " + known.label() + " (known code)");
+            changed();
+            return false;
+        }
+        return true;
     }
 
     public void dismissJoin() { unnamedDismissed.add(core.freq); changed(); }
@@ -770,6 +779,14 @@ public final class Controller implements RadioCore.Listener {
         if (pi != 0) st = store.observe(f, core.ps, pi, core.isAm());
         else {
             st = store.byFreq(f);
+            if (st != null && !st.hasRds()) st = null;
+            Store.Station known = Seed.pi(f) != 0 ? store.byPi(Seed.pi(f)) : null;
+            if (st == null && known != null) {
+                // no RDS here, but this frequency is that station's: join it at once
+                store.attachFreq(known, f);
+                st = known;
+                core.log("scan: " + raw + " joined to " + known.label() + " (known code)");
+            }
             if (st == null) st = store.observe(f, "", 0, core.isAm());
         }
         core.log("scan: " + raw + (pi != 0 ? " PI " + Integer.toHexString(pi) : " no PI")

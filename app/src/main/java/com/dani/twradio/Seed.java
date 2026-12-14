@@ -45,6 +45,38 @@ public final class Seed {
         add("רדיו צפון", 104.5);
     }
 
+    // Station codes (RDS PI) seen on this unit's frequencies (logs 2026-12-13/15, and the
+    // radio's own preset table). A frequency heard without RDS is joined to the station
+    // with this code, if it is already known.
+    private static final Map<Integer, Integer> PI = new HashMap<>();
+
+    private static void pi(int code, double... mhz) {
+        for (double m : mhz) PI.put((int) Math.round(m * 100), code);
+    }
+
+    static {
+        pi(0x4416, 92.1, 105.7);              // קול ברמה
+        pi(0x4414, 92.8, 93.0);               // קול חי
+        pi(0x441C, 94.8, 106.5, 89.3);        // גלי ישראל
+        pi(0x441A, 101.0);                    // רדיו ירושלים
+        pi(0x430B, 99.0);                     // eco99fm
+        pi(0x42E8, 102.3, 104.0, 96.6);       // גלי צה"ל
+        pi(0x42E9, 91.8);                     // גלגלצ
+        pi(0x42E1, 104.9, 105.3);             // כאן תרבות
+        pi(0x42E2, 95.2, 95.5);               // כאן ב
+        pi(0x42E3, 89.7, 97.5);               // כאן גימל
+        pi(0x42E5, 88.2);                     // כאן 88
+        pi(0x42E4, 88.8);                     // כאן מכאן
+        pi(0x42EA, 90.8);                     // כאן מורשת
+        pi(0x42E6, 91.3);                     // כאן קול המוזיקה
+    }
+
+    /** The station code usually on this frequency, or 0. */
+    public static int pi(int raw) {
+        Integer p = PI.get(Store.snap(raw));
+        return p == null ? 0 : p;
+    }
+
     /** A likely name for this frequency, or null. */
     public static String guess(int raw) {
         return NAMES.get(Store.snap(raw));

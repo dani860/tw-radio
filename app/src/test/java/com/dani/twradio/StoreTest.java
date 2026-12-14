@@ -122,4 +122,15 @@ public class StoreTest {
         assertEquals(2, galey.freqs.size());
         assertEquals(galey.id, s.active().get(0)); // the button did not change
     }
+
+    @Test public void aNamedStationWinsOverAnUnnamedEntryOnTheSameFrequency() throws Exception {
+        Store s = fresh();
+        Store.Station kb = s.observe(10570, "k.barama", 0x4416, false);
+        Store.Station bare = new Store.Station();
+        bare.id = "F:9210";
+        bare.freqs.add(new Store.Freq(9210));
+        s.stations.put(bare.id, bare);
+        kb.freqs.add(new Store.Freq(9210));
+        assertSame(kb, s.byFreq(9210));
+    }
 }

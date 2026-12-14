@@ -282,6 +282,18 @@ public final class Store {
 
     private void fixUp() {
         for (Station s : stations.values()) mergeNeighbours(s);
+        // An unnamed entry whose frequency a named station also has is that station: its
+        // buttons follow it and the entry goes.
+        for (Station b : new ArrayList<>(stations.values())) {
+            if (b.hasRds() || !b.customName.isEmpty() || b.freqs.size() != 1) continue;
+            int raw = b.freqs.get(0).raw;
+            for (Station s : stations.values())
+                if (s != b && s.hasRds() && s.find(raw) != null) {
+                    stations.remove(b.id);
+                    renameRefs(b.id, s.id);
+                    break;
+                }
+        }
         // Buttons left pointing at an unnamed station that was later found to be a known
         // one (bug in 1.0-beta4): point them at the station on that frequency again.
         for (PresetList l : lists) {
@@ -723,14 +735,15 @@ public final class Store {
 
     /** Several stations can have a frequency (different areas): the one that is not "someone else here" first. */
     public Station byFreqHere(int raw) {
-        Station other = null;
+        Station other = null, bare = null;
         for (Station s : stations.values()) {
             Freq f = s.find(raw);
             if (f == null) continue;
+            if (!s.hasRds() && s.customName.isEmpty()) { bare = s; continue; } // a named station wins
             if (!f.takenHere()) return s;
             other = s;
         }
-        return other;
+        return other != null ? other : bare;
     }
 
     /** Parse-only instance used by {@link #restore}. */
