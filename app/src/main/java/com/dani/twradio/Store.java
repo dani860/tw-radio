@@ -27,7 +27,6 @@ import java.util.Map;
  */
 public final class Store {
 
-    public static final int SLOTS = 18;   // up to 3 pages of 6
 
     /** Colours offered for stations (also the automatic ones). */
     public static final int[] PALETTE = {
@@ -193,7 +192,6 @@ public final class Store {
     public boolean autoResume = true;     // after start-up / wake: tune back to the last station
     public String theme = "future";       // "future" or "classic"
     public int dayNight = 0;              // 0 auto, 1 day, 2 night
-    public int slotCount = 12;            // 6, 12 or 18 buttons per list (6 per page)
     public boolean animations = true;
     public boolean mediaSession = false;  // show the station to the system's media controls (experimental)
     /** Steering-wheel key code -> action name (see Controller.ACTIONS); empty = defaults. */
@@ -633,7 +631,6 @@ public final class Store {
         root.put("resume", autoResume);
         root.put("theme", theme);
         root.put("dayNight", dayNight);
-        root.put("slots", slotCount);
         root.put("anim", animations);
         root.put("media", mediaSession);
         JSONObject km = new JSONObject();
@@ -658,7 +655,6 @@ public final class Store {
         autoResume = tmp.autoResume;
         theme = tmp.theme;
         dayNight = tmp.dayNight;
-        slotCount = tmp.slotCount;
         animations = tmp.animations;
         mediaSession = tmp.mediaSession;
         keyMap.clear();
@@ -743,8 +739,6 @@ public final class Store {
         autoResume = root.optBoolean("resume", true);
         theme = root.optString("theme", "future");
         dayNight = root.optInt("dayNight", 0);
-        slotCount = root.optInt("slots", 12);
-        if (slotCount != 6 && slotCount != 18) slotCount = 12;
         animations = root.optBoolean("anim", true);
         mediaSession = root.optBoolean("media", false);
         keyMap.clear();
