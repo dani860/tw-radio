@@ -41,6 +41,10 @@ public final class Store {
         public int raw;
         public int score;      // grows when RDS confirms the station on this frequency
         public long lastOk;
+        /** Last time the radio showed stereo here (strong signal), 0 = never seen. */
+        public long stereoAt;
+        /** How long the PI took to arrive the last time (ms), 0 = unknown; short = clean signal. */
+        public int piMs;
         /** Score per ~2 km location cell (see LocationTracker), most recently used last. */
         public final Map<String, Integer> cells = new LinkedHashMap<>();
         Freq(int raw) { this.raw = raw; }
@@ -91,6 +95,9 @@ public final class Store {
         public int color = 0;  // 0 = automatic
         public final List<String> aliases = new ArrayList<>();
         public final List<Freq> freqs = new ArrayList<>();
+        /** Neighbour frequencies joined into a real one (heard there only as its echo). Kept,
+         *  not forgotten: heard alone somewhere else, they come back as a real frequency. */
+        public final java.util.Set<Integer> ghosts = new java.util.TreeSet<>();
 
         public String label() {
             if (!customName.isEmpty()) return customName;
@@ -314,12 +321,14 @@ public final class Store {
         while (i < sorted.size()) {
             int j = i;
             while (j + 1 < sorted.size() && RadioCore.isFmRaw(sorted.get(j + 1).raw)
-                    && sorted.get(j + 1).raw - sorted.get(j).raw <= NEAR) j++;
+                    && sorted.get(j + 1).raw - sorted.get(j).raw <= NEAR
+                    && heardTogether(sorted.get(j), sorted.get(j + 1))) j++;
             java.util.List<Freq> cl = sorted.subList(i, j + 1);
             Freq best = cl.get(0);
             if (cl.size() >= 3) best = cl.get(cl.size() / 2);
             else for (Freq f : cl) if (f.score > best.score) best = f;
             for (Freq f : cl) if (f != best) {
+                if (f.raw != best.raw) st.ghosts.add(f.raw);
                 best.score = Math.max(best.score, f.score);
                 best.lastOk = Math.max(best.lastOk, f.lastOk);
                 for (Map.Entry<String, Integer> e : f.cells.entrySet())
@@ -331,6 +340,18 @@ public final class Store {
         }
         st.freqs.clear();
         st.freqs.addAll(keep);
+    }
+
+    /**
+     * The echo of a strong station is heard right beside it, in the same place. Two real
+     * transmitters 0.1 MHz apart are in different areas (side by side they would jam each
+     * other). So neighbours are one transmitter only when heard in the same place; with no
+     * location yet, they are assumed to be.
+     */
+    static boolean heardTogether(Freq a, Freq b) {
+        if (a.cells.isEmpty() || b.cells.isEmpty()) return true;
+        for (String c : a.cells.keySet()) if (b.cells.containsKey(c)) return true;
+        return false;
     }
 
     public Station observe(int raw, String ps, int pi, boolean am) {
@@ -393,8 +414,18 @@ public final class Store {
                 }
             }
         }
-        Freq f = st.findNear(raw);
-        if (f == null) { f = new Freq(raw); st.freqs.add(f); }
+        Freq f = st.find(raw);
+        if (f == null) {
+            Freq near = st.findNear(raw);
+            String cell = LocationTracker.get().cell();
+            if (near != null && (cell == null || near.cells.isEmpty() || near.cells.containsKey(cell))) {
+                f = near; // the echo of a frequency heard here: same transmitter
+            } else {
+                f = new Freq(raw); // heard on its own here: a real transmitter
+                st.freqs.add(f);
+                st.ghosts.remove(raw);
+            }
+        }
         if (pi != 0 || !name.isEmpty()) f.good();
         mergeNeighbours(st);
         stations.put(st.id, st);
@@ -432,10 +463,34 @@ public final class Store {
 
     // ---------------- manual editing ----------------
 
+    /**
+     * The user says: this frequency (no RDS here) is station {@code st}. Its unnamed entry,
+     * if any, joins {@code st} with its buttons; otherwise the frequency is added to it.
+     */
+    public void attachFreq(Station st, int raw) {
+        raw = snap(raw);
+        Station bare = null;
+        for (Station s : stations.values()) if (s != st && s.find(raw) != null && (s.id.startsWith("F:") || !s.hasRds())) bare = s;
+        if (bare != null && bare.freqs.size() == 1) { merge(st, bare); return; }
+        if (bare != null) bare.freqs.remove(bare.find(raw));
+        if (st.find(raw) == null) st.freqs.add(new Freq(raw));
+        st.ghosts.remove(raw);
+        save();
+    }
+
+    /** 0–5 bars for one frequency: how well it does here, stereo, and how fast its RDS arrives. */
+    public static int bars(Freq f) {
+        int b = Math.max(0, Math.min(3, (f.localScore() + 2) / 3));
+        if (f.stereoAt > 0 && System.currentTimeMillis() - f.stereoAt < 30L * 86400000L) b++;
+        if (f.piMs > 0 && f.piMs < 1800) b++;
+        return Math.min(5, b);
+    }
+
     /** Moves everything of {@code other} into {@code keep} and removes {@code other}. */
     public void merge(Station keep, Station other) {
         if (keep == other) return;
         for (Freq f : other.freqs) if (keep.find(f.raw) == null) keep.freqs.add(f);
+        keep.ghosts.addAll(other.ghosts);
         if (!other.name.isEmpty() && !keep.knowsName(other.name)) keep.aliases.add(other.name);
         for (String a : other.aliases) if (!keep.knowsName(a)) keep.aliases.add(a);
         if (keep.pi == 0) keep.pi = other.pi;
@@ -539,6 +594,8 @@ public final class Store {
                 fo.put("r", f.raw);
                 fo.put("s", f.score);
                 fo.put("t", f.lastOk);
+                if (f.stereoAt > 0) fo.put("st", f.stereoAt);
+                if (f.piMs > 0) fo.put("pm", f.piMs);
                 if (!f.cells.isEmpty()) {
                     JSONObject co = new JSONObject();
                     for (Map.Entry<String, Integer> e : f.cells.entrySet()) co.put(e.getKey(), (int) e.getValue());
@@ -547,6 +604,7 @@ public final class Store {
                 fa.put(fo);
             }
             o.put("f", fa);
+            if (!s.ghosts.isEmpty()) o.put("g", new JSONArray(s.ghosts));
             sa.put(o);
         }
         root.put("stations", sa);
@@ -640,6 +698,8 @@ public final class Store {
                 Freq f = new Freq(fo.getInt("r"));
                 f.score = fo.optInt("s", 0);
                 f.lastOk = fo.optLong("t", 0);
+                f.stereoAt = fo.optLong("st", 0);
+                f.piMs = fo.optInt("pm", 0);
                 JSONObject co = fo.optJSONObject("c");
                 if (co != null) {
                     java.util.Iterator<String> it = co.keys();
@@ -647,6 +707,8 @@ public final class Store {
                 }
                 st.freqs.add(f);
             }
+            JSONArray ga = o.optJSONArray("g");
+            if (ga != null) for (int j = 0; j < ga.length(); j++) st.ghosts.add(ga.optInt(j));
             stations.put(st.id, st);
         }
         JSONArray la = root.optJSONArray("lists");

@@ -81,9 +81,9 @@ public final class Controller implements RadioCore.Listener {
     }
 
     public void cancelAll() {
+        if (scanning) finishScan(false);
         gen++;
         busy = false;
-        scanning = false;
         setStatus("");
     }
 
@@ -91,6 +91,9 @@ public final class Controller implements RadioCore.Listener {
 
     /** Tunes to a raw frequency and reports whether the radio actually reached it. */
     public void tuneTo(final int raw, final Callback cb) {
+        // Anything that tunes (a station, a list step, a steering key) ends a running scan
+        // properly: flags cleared, AF back, what was found kept.
+        if (scanning) finishScan(false);
         final int g = ++gen;
         busy = true;
         final boolean needAm = !RadioCore.isFmRaw(raw);
@@ -300,8 +303,94 @@ public final class Controller implements RadioCore.Listener {
         changed();
     };
 
+    // ---- signal quality, measured while listening (the radio reports no signal level) ----
+    private int qualFreq = 0;
+    private long lastQualSave = 0;
+
+    private void measureQuality() {
+        if (scanning || core.freq <= 0) return;
+        Store.Station st = currentStation();
+        Store.Freq f = st == null ? null : st.find(core.freq);
+        if (f == null) return;
+        long now = SystemClock.elapsedRealtime();
+        boolean dirty = false;
+        if (core.pi != 0 && qualFreq != core.freq) {
+            qualFreq = core.freq;
+            long ms = now - core.lastFreqChange;
+            if (ms > 0 && ms < 20000) { f.piMs = (int) ms; dirty = true; }
+        }
+        if (core.pi == 0 && qualFreq == core.freq) qualFreq = 0;
+        if ((core.statusFlags & 0x10) != 0 && System.currentTimeMillis() - f.stereoAt > 60000) {
+            f.stereoAt = System.currentTimeMillis();
+            dirty = true;
+        }
+        if (dirty && now - lastQualSave > 10000) { lastQualSave = now; store.save(); }
+    }
+
+    // ---- a frequency with no RDS: offer to say which station it is ----
+    private boolean joinShown = false;
+    private final java.util.Set<Integer> unnamedDismissed = new java.util.HashSet<>();
+
+    /** True when the playing frequency has sent no name/code for 15 s and is not a known station. */
+    public boolean offerJoin() {
+        if (scanning || busy || core.freq <= 0 || core.pi != 0 || !core.ps.isEmpty()) return false;
+        if (SystemClock.elapsedRealtime() - core.lastFreqChange < 15000) return false;
+        if (unnamedDismissed.contains(core.freq)) return false;
+        Store.Station st = currentStation();
+        return st == null || st.id.startsWith("F:");
+    }
+
+    public void dismissJoin() { unnamedDismissed.add(core.freq); changed(); }
+
+    /** Measures every frequency of the station for 4 s each, then plays the best one. */
+    public void testAll(final Store.Station st, final Runnable progress) {
+        if (st == null || st.freqs.size() < 2) return;
+        final List<Store.Freq> fs = new ArrayList<>(st.freqs);
+        testStep(st, fs, 0, progress);
+    }
+
+    public boolean testing = false;
+    public String testingNote = "";
+
+    private void testStep(final Store.Station st, final List<Store.Freq> fs, final int i, final Runnable progress) {
+        if (i >= fs.size()) {
+            testing = false;
+            testingNote = "";
+            Store.Freq best = fs.get(0);
+            for (Store.Freq f : fs) if (Store.bars(f) > Store.bars(best)) best = f;
+            final Store.Freq win = best;
+            tuneTo(win.raw, ok -> { setStatus("הכי טוב כאן: " + RadioCore.formatFreq(win.raw)); progress.run(); changed(); });
+            return;
+        }
+        testing = true;
+        final Store.Freq f = fs.get(i);
+        testingNote = "בודק " + RadioCore.formatFreq(f.raw) + " (" + (i + 1) + " מתוך " + fs.size() + ")";
+        progress.run();
+        tuneTo(f.raw, ok -> {
+            final int g = gen;
+            final long t0 = SystemClock.elapsedRealtime();
+            final boolean[] st0 = {false};
+            final long[] piAt = {0};
+            final Runnable[] tick = new Runnable[1];
+            tick[0] = () -> {
+                if (g != gen) { testing = false; return; }
+                long el = SystemClock.elapsedRealtime() - t0;
+                if ((core.statusFlags & 0x10) != 0) st0[0] = true;
+                if (piAt[0] == 0 && core.pi != 0) piAt[0] = el;
+                if (el < 4000) { core.post(tick[0], 200); return; }
+                f.piMs = piAt[0] > 0 ? (int) piAt[0] : 0;
+                if (st0[0]) f.stereoAt = System.currentTimeMillis();
+                if (piAt[0] > 0) f.good(); else f.bad();
+                store.save();
+                testStep(st, fs, i + 1, progress);
+            };
+            core.post(tick[0], 200);
+        });
+    }
+
     @Override
     public void onRadioChanged() {
+        measureQuality();
         if (!afApplied && core.rdsSeen && core.connected && !scanning) {
             afApplied = true;
             if (core.afOn() != store.afWanted) {
@@ -444,6 +533,8 @@ public final class Controller implements RadioCore.Listener {
             core.post(this, 3000);
             learnLocation();
             checkNewArea();
+            boolean j = offerJoin();
+            if (j != joinShown) { joinShown = j; changed(); }
             if (!store.autoFollow || busy || scanning || core.freq <= 0) return;
             Store.Station st = currentStation();
             if (st == null || st.freqs.size() < 2 || !st.hasRds()) return;
@@ -517,7 +608,6 @@ public final class Controller implements RadioCore.Listener {
     public void startScan() {
         cancelAll();
         final int g = gen;
-        scanning = true;
         scanFound.clear();
         scanResult = null;
         scanRetries = 0;
@@ -613,6 +703,12 @@ public final class Controller implements RadioCore.Listener {
 
     private void endScan(int g) {
         if (g != gen) return;
+        finishScan(true);
+    }
+
+    /** Ends the scan; tuneBack = return to what was playing before it. */
+    private void finishScan(boolean tuneBack) {
+        if (!scanning) return;
         scanning = false;
         busy = false;
         if (scanAfWasOn) core.setAf(true);
@@ -624,7 +720,7 @@ public final class Controller implements RadioCore.Listener {
         core.log("scan: done, " + scanFound.size() + " stations");
         setStatus("הסריקה הסתיימה: נמצאו " + scanFound.size() + " תחנות");
         // back to what was playing before the scan
-        if (scanBackTo > 0) tuneTo(scanBackTo, null);
+        if (tuneBack && scanBackTo > 0) tuneTo(scanBackTo, null);
         changed();
         core.post(() -> { if (!scanning) setStatus(""); }, 6000);
     }

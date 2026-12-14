@@ -17,6 +17,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -243,7 +244,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER);
         scanBtn = pill("סריקה חכמה", () -> {
-            if (ctl.scanning) ctl.stopScan(); else ctl.startScan();
+            confirmScan();
             render();
         });
         bottom.addView(scanBtn);
@@ -469,7 +470,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             items.add("שנה שם");
             acts.add(() -> askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); }));
             items.add("נקה את הכפתור");
-            acts.add(() -> { store.active().set(slot, null); store.save(); render(); });
+            acts.add(() -> withUndo("הכפתור נוקה", () -> store.active().set(slot, null)));
         }
         new AlertDialog.Builder(this)
                 .setTitle("כפתור " + (slot + 1))
@@ -495,12 +496,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     } else {
                         new AlertDialog.Builder(this)
                                 .setMessage("למחוק את הרשימה \"" + l.name + "\"?")
-                                .setPositiveButton("מחק", (d2, w2) -> {
+                                .setPositiveButton("מחק", (d2, w2) -> withUndo("הרשימה נמחקה", () -> {
                                     store.lists.remove(idx);
                                     store.activeList = 0;
-                                    store.save();
-                                    render();
-                                })
+                                }))
                                 .setNegativeButton("ביטול", null)
                                 .show();
                     }
@@ -617,7 +616,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     } else if (w == 3) {
                         new AlertDialog.Builder(this)
                                 .setMessage("למחוק את התחנה \"" + st.label() + "\"?")
-                                .setPositiveButton("מחק", (d2, w2) -> { store.deleteStation(st.id); render(); if (after != null) after.run(); })
+                                .setPositiveButton("מחק", (d2, w2) -> { withUndo("התחנה נמחקה", () -> store.deleteStation(st.id)); if (after != null) after.run(); })
                                 .setNegativeButton("ביטול", null)
                                 .show();
                     } else if (w == 4) {
@@ -651,7 +650,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .setTitle("איזו תחנה היא בעצם " + st.label() + "?")
                 .setItems(describe(others), (d, w) -> {
                     Store.Station o = others.get(w);
-                    store.merge(st, o);
+                    withUndo("מוזגו", () -> store.merge(st, o));
                     toastDialog("\"" + o.label() + "\" צורפה ל\"" + st.label() + "\". עכשיו יש לה " + st.freqs.size() + " תדרים.");
                     render();
                 })
@@ -666,7 +665,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         new AlertDialog.Builder(this)
                 .setTitle("איזה תדר לא שייך ל" + st.label() + "?")
                 .setItems(items, (d, w) -> {
-                    store.split(st, fs.get(w).raw);
+                    withUndo("התדר הופרד", () -> store.split(st, fs.get(w).raw));
                     render();
                 })
                 .show();
@@ -853,8 +852,9 @@ public class MainActivity extends Activity implements Controller.UiListener {
         new AlertDialog.Builder(this)
                 .setMessage("למחוק את כל התחנות? הרשימות יתרוקנו. כדאי לגבות קודם.")
                 .setPositiveButton("מחק", (d2, w2) -> {
-                    for (String id : new ArrayList<>(store.stations.keySet())) store.deleteStation(id);
-                    render();
+                    withUndo("כל התחנות נמחקו", () -> {
+                        for (String id : new ArrayList<>(store.stations.keySet())) store.deleteStation(id);
+                    });
                 })
                 .setNegativeButton("ביטול", null)
                 .show();
@@ -1016,6 +1016,155 @@ public class MainActivity extends Activity implements Controller.UiListener {
     // =============================================================
     // view helpers
     // =============================================================
+
+    // ---------------- undo ----------------
+    private android.widget.PopupWindow undoBar;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /**
+     * Runs a change that loses something (replace, clear, delete, merge) and shows a bar
+     * "… · בטל" for 6 seconds; "בטל" puts everything back exactly as it was.
+     */
+    void withUndo(String msg, Runnable change) {
+        final String before;
+        try { before = store.toJson(); } catch (Exception e) { change.run(); render(); return; }
+        change.run();
+        store.save();
+        render();
+        showUndo(msg, before);
+    }
+
+    private void showUndo(String msg, final String snapshot) {
+        if (undoBar != null) undoBar.dismiss();
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(24), 0, dp(8), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF0222833);
+        bg.setCornerRadius(dp(16));
+        bar.setBackground(bg);
+        TextView m = text(msg, 18, Color.WHITE, false);
+        bar.addView(m, new LinearLayout.LayoutParams(-2, dp(72)));
+        m.setGravity(Gravity.CENTER_VERTICAL);
+        TextView b = text("בטל", 20, ACCENT, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(24), 0, dp(24), 0);
+        bar.addView(b, new LinearLayout.LayoutParams(-2, dp(72)));
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(bar, -2, -2, false);
+        b.setOnClickListener(v -> {
+            pw.dismiss();
+            try { store.restore(snapshot); } catch (Exception ignored) { }
+            render();
+            Toast.makeText(this, "בוטל", Toast.LENGTH_SHORT).show();
+        });
+        undoBar = pw;
+        try {
+            pw.showAtLocation(getWindow().getDecorView(), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, dp(120));
+        } catch (Exception ignored) { return; }
+        ui.postDelayed(() -> { if (undoBar == pw) { pw.dismiss(); undoBar = null; } }, 6000);
+    }
+
+    /** All frequencies of the playing station, big, with a quality meter; tap one to play it. */
+    void showFrequencies() {
+        final Store.Station st = ctl.currentStation();
+        if (st == null) { toastDialog("לתחנה הזו עדיין אין תדרים נוספים."); return; }
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+        final TextView note = text("", 16, TEXT_DIM, false);
+        final Runnable[] fill = new Runnable[1];
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("התדרים של " + st.label())
+                .setView(new ScrollView(this) {{ addView(box); }})
+                .setNeutralButton("בדוק את כולם", null)
+                .setNegativeButton("סגור", null)
+                .create();
+        fill[0] = () -> {
+            box.removeAllViews();
+            for (final Store.Freq f : st.ranked()) {
+                boolean on = f.raw == core.freq;
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(20), 0, dp(20), 0);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(16));
+                bg.setColor(on ? (ACCENT & 0x00FFFFFF) | 0x33000000 : 0x14FFFFFF);
+                if (on) bg.setStroke(dp(2), ACCENT);
+                row.setBackground(bg);
+                TextView fq = text(RadioCore.formatFreq(f.raw), 34, TEXT, true);
+                fq.setTextDirection(View.TEXT_DIRECTION_LTR);
+                row.addView(fq, new LinearLayout.LayoutParams(0, -2, 1f));
+                int b = Store.bars(f);
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < 5; i++) sb.append(i < b ? "▮" : "▯");
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                info.addView(text(sb.toString(), 26, b >= 3 ? ACCENT : TEXT_DIM, false));
+                String extra = (f.stereoAt > 0 ? "סטריאו · " : "") + (f.piMs > 0 ? "RDS תוך " + String.format(java.util.Locale.US, "%.1f", f.piMs / 1000f) + " ש׳" : "RDS לא נמדד");
+                info.addView(text(on ? "מתנגן עכשיו · " + extra : extra, 15, TEXT_DIM, false));
+                row.addView(info, new LinearLayout.LayoutParams(-2, -2));
+                row.setOnClickListener(v -> ctl.tuneTo(f.raw, ok -> fill[0].run()));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(120));
+                lp.bottomMargin = dp(12);
+                box.addView(row, lp);
+            }
+            if (!st.ghosts.isEmpty()) {
+                StringBuilder g = new StringBuilder("נשמע גם בתדרים הצמודים (הד של אותו משדר): ");
+                for (int r : st.ghosts) g.append(RadioCore.formatFreq(r)).append("  ");
+                box.addView(text(g.toString(), 14, TEXT_DIM, false));
+            }
+            note.setText(ctl.testing ? ctl.testingNote : "הפסים: איך התדר נקלט כאן, סטריאו, וכמה מהר מגיע השם.");
+            box.addView(note);
+        };
+        fill[0].run();
+        dlg.setOnShowListener(d -> dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            if (st.freqs.size() < 2) { toastDialog("לתחנה הזו יש תדר אחד בלבד."); return; }
+            ctl.testAll(st, () -> { if (dlg.isShowing()) fill[0].run(); });
+        }));
+        dlg.show();
+    }
+
+    /** "This frequency has no name": pick which station it is (one tap, with undo). */
+    void joinUnnamed() {
+        final int raw = core.freq;
+        String guess = Seed.guess(raw);
+        final List<Store.Station> all = store.sortedStations();
+        for (java.util.Iterator<Store.Station> it = all.iterator(); it.hasNext(); )
+            if (it.next().find(raw) != null) it.remove();
+        if (all.isEmpty()) { toastDialog("אין עדיין תחנות לחבר אליהן."); return; }
+        new AlertDialog.Builder(this)
+                .setTitle(RadioCore.formatFreq(raw) + " לא שולח שם. איזו תחנה זו?" + (guess != null ? "  (לפי הרשימה: " + guess + ")" : ""))
+                .setItems(describe(all), (d, w) -> {
+                    final Store.Station st = all.get(w);
+                    withUndo(RadioCore.formatFreq(raw) + " חובר ל" + st.label(), () -> store.attachFreq(st, raw));
+                })
+                .setNeutralButton("לא עכשיו", (d, w) -> ctl.dismissJoin())
+                .show();
+    }
+
+    /** Scanning stops what plays for about a minute: ask first, in plain words. */
+    void confirmScan() {
+        if (ctl.scanning) { ctl.stopScan(); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("לסרוק עכשיו?")
+                .setMessage("מה שמתנגן ייעצר לבערך דקה. הרשימות שלך לא ישתנו: התוצאה תוצע כרשימה חדשה.")
+                .setPositiveButton("סרוק", (d, w) -> ctl.startScan())
+                .setNegativeButton("ביטול", null)
+                .show();
+    }
+
+    /** Long press on a button that holds another station: ask before replacing it. */
+    void confirmReplace(final int slot, final Store.Station old) {
+        final Store.Station now = ctl.currentStation();
+        String nowName = now != null ? now.label() : RadioCore.formatFreq(core.freq);
+        new AlertDialog.Builder(this)
+                .setTitle("להחליף את " + old.label() + " ב־" + nowName + "?")
+                .setPositiveButton("החלף", (d, w) -> withUndo("הוחלף: " + old.label() + " ← " + nowName,
+                        () -> ctl.saveCurrentTo(slot)))
+                .setNeutralButton("עוד אפשרויות", (d, w) -> slotMenu(slot, old))
+                .setNegativeButton("ביטול", null)
+                .show();
+    }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 

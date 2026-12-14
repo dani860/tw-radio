@@ -55,7 +55,7 @@ final class MainScreen {
 
     private DialBar dial;
     private TextView name, freq, rt, status;
-    private TextView bandChip, stChip, afChip, locChip, altChip, areaChip;
+    private TextView bandChip, stChip, afChip, locChip, altChip, areaChip, joinChip;
     private LinearLayout tabs, presetRow, dots;
     private TextView scanLabel, bandLabel;
     private FxViews.IconView scanIcon;
@@ -172,12 +172,16 @@ final class MainScreen {
         afChip.setOnClickListener(v -> ctl.setAfWanted(!core.afOn()));
         locChip.setOnClickListener(v -> core.write(RadioCore.MSG_STATUS, 4, (core.statusFlags & 0x08) != 0 ? 0 : 1));
         altChip.setOnClickListener(v -> ctl.nextFrequencyOfCurrent());
+        altChip.setOnLongClickListener(v -> { a.showFrequencies(); return true; });
+        joinChip = chip("אין שם · איזו תחנה?");
+        joinChip.setOnClickListener(v -> a.joinUnnamed());
+        joinChip.setOnLongClickListener(v -> { ctl.dismissJoin(); return true; });
         areaChip = chip("אזור חדש · לסרוק?");
-        areaChip.setOnClickListener(v -> ctl.startScan());
+        areaChip.setOnClickListener(v -> a.confirmScan());
         areaChip.setOnLongClickListener(v -> { ctl.dismissNewArea(); return true; });
-        for (TextView t : new TextView[]{bandChip, stChip, afChip, locChip, altChip, areaChip}) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(36));
-            lp.setMargins(px(5), 0, px(5), 0);
+        for (TextView t : new TextView[]{bandChip, stChip, afChip, locChip, altChip, areaChip, joinChip}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(56));
+            lp.setMargins(px(6), 0, px(6), 0);
             chips.addView(t, lp);
         }
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
@@ -213,7 +217,7 @@ final class MainScreen {
         bar.addView(barItem(FxViews.IconView.LIST, "כל התחנות", a::showDirectory, null));
         scanIcon = new FxViews.IconView(a, FxViews.IconView.SEARCH, s);
         bar.addView(barItem(-1, "סריקה", () -> {
-            if (ctl.scanning) ctl.stopScan(); else ctl.startScan();
+            a.confirmScan();
             render();
         }, scanIcon));
         bandLabel = tv("FM", 26, digitFace(), T.text);
@@ -303,8 +307,8 @@ final class MainScreen {
     }
 
     private TextView chip(String text) {
-        TextView t = tv(text, 16, boldFace(), T.text);
-        t.setPadding(px(16), 0, px(16), 0);
+        TextView t = tv(text, 18, boldFace(), T.text);
+        t.setPadding(px(20), 0, px(20), 0);
         return t;
     }
 
@@ -414,6 +418,12 @@ final class MainScreen {
             altChip.setVisibility(View.GONE);
         }
 
+        if (ctl.offerJoin()) {
+            setChip(joinChip, "אין שם · איזו תחנה?", true, true);
+            joinChip.setVisibility(View.VISIBLE);
+        } else {
+            joinChip.setVisibility(View.GONE);
+        }
         if (ctl.newAreaOffer != null && !ctl.scanning) {
             setChip(areaChip, "אזור חדש · לסרוק?", true, true);
             areaChip.setVisibility(View.VISIBLE);
@@ -545,7 +555,8 @@ final class MainScreen {
         v.setOnLongClickListener(x -> {
             Store.Station now = ctl.currentStation();
             boolean same = st != null && now != null && st.id.equals(now.id);
-            if (core.freq > 0 && !same) save(slot);
+            if (core.freq > 0 && !same && st != null) a.confirmReplace(slot, st);
+            else if (core.freq > 0 && !same) save(slot);
             else a.slotMenu(slot, st); // already holds what plays: offer rename / clear / choose
             return true;
         });
@@ -614,6 +625,9 @@ final class MainScreen {
         private final float s;
         private final int accent, text, dim;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private float downX;
+        private boolean dragged;
 
         DialBar(Context c, float s, int accent, int text, int dim) {
             super(c);
@@ -686,9 +700,14 @@ final class MainScreen {
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    // a short touch does nothing: only a real drag (20 px) tunes
                     getParent().requestDisallowInterceptTouchEvent(true);
-                    // fall through
+                    downX = e.getX();
+                    dragged = false;
+                    return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (!dragged && Math.abs(e.getX() - downX) < 20) return true;
+                    dragged = true;
                     preview = raw(e.getX());
                     invalidate();
                     return true;
@@ -696,7 +715,8 @@ final class MainScreen {
                     int r = raw(e.getX());
                     preview = -1;
                     invalidate();
-                    if (listener != null && r != current) listener.tune(r);
+                    if (dragged && listener != null && r != current) listener.tune(r);
+                    dragged = false;
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     preview = -1;
