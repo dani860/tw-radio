@@ -41,6 +41,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        installCrashCatcher();
         startForegroundService(new Intent(this, RadioService.class));
         core = RadioCore.get();
         core.connect();
@@ -50,8 +51,58 @@ public class MainActivity extends Activity implements Controller.UiListener {
         buildUi();
         render();
         if (store.loadProblem != null) { toastDialog(store.loadProblem); store.loadProblem = null; }
-        if (store.stations.isEmpty()) welcome();
-        else askLocation();
+        if (showLastCrash()) return;
+        try {
+            // The welcome comes once, and only on a unit with a radio (not on a PC emulator).
+            android.content.SharedPreferences sp = getSharedPreferences("radio", MODE_PRIVATE);
+            if (store.stations.isEmpty() && core.connected && !sp.getBoolean("welcomed", false)) {
+                sp.edit().putBoolean("welcomed", true).apply();
+                welcome();
+            } else askLocation();
+        } catch (Exception e) {
+            core.log("start: " + e);
+        }
+    }
+
+    /** If the app crashes, the details are kept and shown (and can be copied) on the next start. */
+    private void installCrashCatcher() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        if (prev != null && prev.getClass().getName().startsWith("com.dani")) return;
+        final android.content.SharedPreferences sp = getSharedPreferences("crash", MODE_PRIVATE);
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                java.io.StringWriter w = new java.io.StringWriter();
+                e.printStackTrace(new java.io.PrintWriter(w));
+                String v = "?";
+                try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+                sp.edit().putString("last", "גרסה " + v + " · " + t.getName() + "\n" + w).commit();
+            } catch (Throwable ignored) { }
+            if (prev != null) prev.uncaughtException(t, e);
+        });
+    }
+
+    private boolean showLastCrash() {
+        final android.content.SharedPreferences sp = getSharedPreferences("crash", MODE_PRIVATE);
+        final String c = sp.getString("last", null);
+        if (c == null) return false;
+        sp.edit().remove("last").apply();
+        ScrollView sv = new ScrollView(this);
+        TextView t = text(c, 12, TEXT, false);
+        t.setTextDirection(View.TEXT_DIRECTION_LTR);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(16), dp(8), dp(16), dp(8));
+        sv.addView(t);
+        new AlertDialog.Builder(this)
+                .setTitle("האפליקציה נסגרה בפעם הקודמת בגלל תקלה")
+                .setView(sv)
+                .setPositiveButton("העתק", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", c));
+                    Toast.makeText(this, "הועתק. אפשר להדביק בצ'אט.", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("סגור", null)
+                .show();
+        return true;
     }
 
     /** Location is asked for with one sentence saying what it is for. */
