@@ -296,6 +296,7 @@ final class MainScreen {
         who.addView(status, lp(-1, -2));
         head.addView(who, weight(0, -2, 1f));
         if (!is(Theme.LCD)) head.addView(actions(), lp(-2, -2));
+        else name.setVisibility(View.GONE); // the LCD itself shows the name and the text
         col.addView(head, lp(-1, -2));
 
         LinearLayout center = row();
@@ -658,7 +659,7 @@ final class MainScreen {
         if (tubes != null) tubes.setText(fq);
         if (unit != null) unit.setText(un);
         rt.setText(text);
-        rt.setVisibility(text.isEmpty() ? (T.layout == Theme.LAYOUT_A ? View.INVISIBLE : View.GONE) : View.VISIBLE);
+        rt.setVisibility(text.isEmpty() || is(Theme.LCD) ? (T.layout == Theme.LAYOUT_A ? View.INVISIBLE : View.GONE) : View.VISIBLE);
         if (lcdRt != null) lcdRt.setText(text);
         status.setText(ctl.status == null ? "" : ctl.status);
         status.setVisibility(ctl.status == null || ctl.status.isEmpty() ? View.GONE : View.VISIBLE);
