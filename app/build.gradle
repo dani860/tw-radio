@@ -9,7 +9,7 @@ android {
         // CI builds number themselves (1000 + run number), so every build is newer than the last
         def run = System.getenv("GITHUB_RUN_NUMBER")
         versionCode run ? 1000 + run.toInteger() : 17
-        versionName run ? "1.0 (בנייה " + run + ")" : "1.0-dev"
+        versionName run ? "1.1 (בנייה " + run + ")" : "1.1-dev"
     }
     // Same signing key on every build, so a new APK installs over the old one
     // and keeps the stations. (A debug key: not a secret.)

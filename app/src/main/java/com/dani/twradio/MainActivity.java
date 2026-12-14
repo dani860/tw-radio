@@ -171,14 +171,16 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private void applyTheme() {
         T = Theme.resolve(store);
         builtNight = Theme.isNight(store);
-        BG_BOTTOM = T.background[T.background.length - 1];
-        CARD = T.card;
-        CARD_HI = T.cardHi;
-        ACCENT = T.accent;
-        ACCENT2 = T.accent2;
-        TEXT = T.text;
-        TEXT_DIM = T.dim;
-        WARN = T.warn;
+        // Dialogs are dark; a light theme (day, transistor) lends them only its accent.
+        Theme d = android.graphics.Color.luminance(T.background[0]) > 0.5f || T == Theme.LCD_T ? Theme.MODERN_NIGHT : T;
+        BG_BOTTOM = d.background[d.background.length - 1];
+        CARD = d.card;
+        CARD_HI = d.cardHi;
+        ACCENT = T == Theme.LCD_T ? d.accent : T.accent;
+        ACCENT2 = d.accent2;
+        TEXT = d.text;
+        TEXT_DIM = d.dim;
+        WARN = d.warn;
     }
 
     private void switchTheme(String id) {

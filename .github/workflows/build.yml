@@ -30,7 +30,7 @@ jobs:
       - name: Rename APK and write version.json
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk TwRadio.apk
-          echo "{\"versionCode\": $((1000 + GITHUB_RUN_NUMBER)), \"versionName\": \"1.0 (בנייה ${GITHUB_RUN_NUMBER})\"}" > version.json
+          echo "{\"versionCode\": $((1000 + GITHUB_RUN_NUMBER)), \"versionName\": \"1.1 (בנייה ${GITHUB_RUN_NUMBER})\"}" > version.json
           cat version.json
       - name: Publish as "latest" release (direct download link) - main only
         if: github.ref == 'refs/heads/main'
