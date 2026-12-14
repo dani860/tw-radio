@@ -316,32 +316,57 @@ public final class Store {
     /** Keeps one frequency per cluster of adjacent ones: the middle one, else the best known. */
     void mergeNeighbours(Station st) {
         for (Freq f : st.freqs) f.raw = snap(f.raw);
-        java.util.List<Freq> sorted = new ArrayList<>(st.freqs);
-        Collections.sort(sorted, (x, y) -> Integer.compare(x.raw, y.raw));
+        // Echoes already known (ghosts) take part as placeholders, so a cluster that arrives
+        // one frequency at a time (97.4, then 97.5, then 97.6) still ends on its centre.
+        java.util.List<Freq> all = new ArrayList<>(st.freqs);
+        java.util.Set<Freq> placeholders = new java.util.HashSet<>();
+        for (int g : st.ghosts) {
+            if (st.find(g) != null) continue;
+            Freq p = new Freq(g);
+            p.score = -100;
+            placeholders.add(p);
+            all.add(p);
+        }
+        Collections.sort(all, (x, y) -> Integer.compare(x.raw, y.raw));
         java.util.List<Freq> keep = new ArrayList<>();
+        java.util.Set<Integer> ghosts = new java.util.TreeSet<>();
         int i = 0;
-        while (i < sorted.size()) {
+        while (i < all.size()) {
             int j = i;
-            while (j + 1 < sorted.size() && RadioCore.isFmRaw(sorted.get(j + 1).raw)
-                    && sorted.get(j + 1).raw - sorted.get(j).raw <= NEAR
-                    && heardTogether(sorted.get(j), sorted.get(j + 1))) j++;
-            java.util.List<Freq> cl = sorted.subList(i, j + 1);
+            Freq lastReal = placeholders.contains(all.get(i)) ? null : all.get(i);
+            while (j + 1 < all.size()) {
+                Freq next = all.get(j + 1);
+                if (!RadioCore.isFmRaw(next.raw) || next.raw - all.get(j).raw > NEAR) break;
+                boolean real = !placeholders.contains(next);
+                if (real && lastReal != null && !heardTogether(lastReal, next)) break;
+                if (real) lastReal = next;
+                j++;
+            }
+            java.util.List<Freq> cl = all.subList(i, j + 1);
+            i = j + 1;
+            boolean anyReal = false;
+            for (Freq f : cl) if (!placeholders.contains(f)) anyReal = true;
+            if (!anyReal) { for (Freq f : cl) ghosts.add(f.raw); continue; }
             Freq best = cl.get(0);
             if (cl.size() >= 3) best = cl.get(cl.size() / 2);
             else for (Freq f : cl) if (f.score > best.score) best = f;
             for (Freq f : cl) if (f != best) {
-                if (f.raw != best.raw) st.ghosts.add(f.raw);
+                ghosts.add(f.raw);
                 best.score = Math.max(best.score, f.score);
                 best.lastOk = Math.max(best.lastOk, f.lastOk);
+                best.stereoAt = Math.max(best.stereoAt, f.stereoAt);
+                if (best.piMs == 0) best.piMs = f.piMs;
                 for (Map.Entry<String, Integer> e : f.cells.entrySet())
                     if (!best.cells.containsKey(e.getKey()) || best.cells.get(e.getKey()) < e.getValue())
                         best.cells.put(e.getKey(), e.getValue());
             }
+            if (best.score < -10) best.score = 0; // a placeholder that became the real centre
             keep.add(best);
-            i = j + 1;
         }
         st.freqs.clear();
         st.freqs.addAll(keep);
+        st.ghosts.clear();
+        st.ghosts.addAll(ghosts);
     }
 
     /**
