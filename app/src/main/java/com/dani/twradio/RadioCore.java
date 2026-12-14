@@ -149,6 +149,8 @@ public final class RadioCore {
     public void write(int what, int a1) { enqueue(new int[]{what, a1, 0, 2}); }
 
     private void enqueue(int[] cmd) {
+        // 1025,0 = the radio's AUTO STORE: it overwrites every preset in the radio. Never sent.
+        if (cmd[0] == 1025 && cmd[1] == 0 && cmd[3] >= 2) { log("BLOCKED 1025,0 (auto store would erase presets)"); return; }
         if (tw == null) { log("not connected, dropped " + cmd[0] + "," + cmd[1]); return; }
         if (queue.size() > 50) { log("queue full, dropped " + cmd[0]); return; }
         queue.add(cmd);

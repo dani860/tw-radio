@@ -2,6 +2,8 @@ package com.dani.twradio;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -190,20 +192,70 @@ public final class Store {
     public String currentStationId = null;
 
     private final SharedPreferences prefs;
+    private final Context app;
+    private final Handler main = new Handler(Looper.getMainLooper());
     private static Store instance;
+    /** Set when the saved data could not be read on start; shown once to the user. */
+    public String loadProblem = null;
 
     public static synchronized Store get(Context c) {
         if (instance == null) instance = new Store(c.getApplicationContext());
         return instance;
     }
 
+    /**
+     * Careful load: if the saved data is damaged it is never overwritten. The damaged text is
+     * kept aside (data_broken), the previous good copy (data_prev) is loaded instead, and the
+     * user is told. Nothing is saved over the original until something loaded cleanly.
+     */
     private Store(Context c) {
+        app = c;
         prefs = c.getSharedPreferences("radio", Context.MODE_PRIVATE);
         String s = prefs.getString("data", null);
         if (s != null) {
-            try { fromJson(s); } catch (Exception ignored) { }
+            try {
+                fromJson(s);
+            } catch (Exception e) {
+                clearAll();
+                prefs.edit().putString("data_broken", s).commit();
+                String prev = prefs.getString("data_prev", null);
+                boolean ok = false;
+                if (prev != null) {
+                    try { fromJson(prev); ok = true; } catch (Exception e2) { clearAll(); }
+                }
+                loadProblem = ok
+                        ? "קובץ התחנות נפגם. נטען העותק הקודם, והקובץ הפגום נשמר בצד."
+                        : "קובץ התחנות נפגם ולא נמצא עותק קודם. אפשר לשחזר מגיבוי (הגדרות ← נתונים). הקובץ הפגום נשמר בצד.";
+                if (!ok) saveBlocked = true; // don't write an empty store over the damaged one
+            }
         }
         fixUp();
+        main.postDelayed(this::dailyBackup, 15000);
+    }
+
+    private boolean saveBlocked = false;
+
+    private void clearAll() {
+        stations.clear();
+        lists.clear();
+        keyMap.clear();
+        scannedAreas.clear();
+        offeredAreas.clear();
+    }
+
+    /** Once a day: a copy of everything in Download/TwRadio (the last 7 are kept). */
+    private void dailyBackup() {
+        if (app == null || stations.isEmpty()) return;
+        String today = new java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(new java.util.Date());
+        if (today.equals(prefs.getString("auto_backup_day", ""))) return;
+        final String json;
+        try { json = toJson(); } catch (Exception e) { return; }
+        new Thread(() -> {
+            try {
+                LogExport.autoBackup(app, "twradio-auto-" + today + ".json", json, 7);
+                prefs.edit().putString("auto_backup_day", today).apply();
+            } catch (Exception ignored) { }
+        }, "twradio-backup").start();
     }
 
     private void fixUp() {
@@ -439,9 +491,30 @@ public final class Store {
 
     // ---------------- persistence ----------------
 
+    // Saving: changes are collected and written at most once every 2 seconds; the text is
+    // built here (where the data lives) and written to disk in the background.
+    private boolean savePending = false;
+    private final Runnable saveRun = () -> { savePending = false; saveNow(); };
+
     public void save() {
+        if (savePending) return;
+        savePending = true;
+        main.postDelayed(saveRun, 2000);
+    }
+
+    /** Writes right away (leaving the app, after a restore). Keeps the previous copy as data_prev. */
+    public void saveNow() {
+        if (prefs == null) return;
+        main.removeCallbacks(saveRun);
+        savePending = false;
+        if (saveBlocked && stations.isEmpty()) return;
         try {
-            prefs.edit().putString("data", toJson()).apply();
+            String json = toJson();
+            String old = prefs.getString("data", null);
+            SharedPreferences.Editor e = prefs.edit();
+            if (old != null && !old.equals(json)) e.putString("data_prev", old);
+            e.putString("data", json).apply();
+            saveBlocked = false;
         } catch (Exception ignored) { }
     }
 
@@ -529,13 +602,20 @@ public final class Store {
         directTuneWorks = tmp.directTuneWorks;
         stepRaw = tmp.stepRaw;
         currentStationId = tmp.currentStationId;
+        afWanted = tmp.afWanted;
+        scannedAreas.clear();
+        scannedAreas.addAll(tmp.scannedAreas);
+        offeredAreas.clear();
+        offeredAreas.addAll(tmp.offeredAreas);
         fixUp();
-        save();
+        saveBlocked = false;
+        saveNow();
     }
 
     /** Parse-only instance used by {@link #restore}. */
     private Store(String json) throws Exception {
         prefs = null;
+        app = null;
         fromJson(json);
         if (!new JSONObject(json).has("stations")) throw new Exception("not a TwRadio backup");
     }

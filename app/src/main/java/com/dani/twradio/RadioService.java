@@ -40,6 +40,7 @@ public class RadioService extends Service {
     /** Swiped away from the recent-apps list: switch the radio off and stop. */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        Store.get(this).saveNow();
         RadioCore.get().radioOff();
         stopForeground(true);
         stopSelf();

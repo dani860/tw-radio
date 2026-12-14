@@ -51,6 +51,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         applyTheme();
         buildUi();
         render();
+        if (store.loadProblem != null) { toastDialog(store.loadProblem); store.loadProblem = null; }
         if (LocationTracker.permitted(this)) LocationTracker.get().start(this);
         else requestPermissions(new String[]{
                 android.Manifest.permission.ACCESS_FINE_LOCATION,
@@ -107,6 +108,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         if (skin != null) { skin.setActive(false); skin.leave(); }
         ctl.removeUi(this);
         core.setForeground(false);
+        store.saveNow();
         super.onPause();
     }
 

@@ -59,6 +59,33 @@ public final class LogExport {
         return f.getAbsolutePath();
     }
 
+    /** Writes an automatic backup and deletes older automatic ones, keeping {@code keep}. */
+    public static void autoBackup(Context c, String name, String json, int keep) throws Exception {
+        write(c, name, "application/json", json);
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentResolver cr = c.getContentResolver();
+            String sel = MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
+            try (android.database.Cursor q = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
+                    sel, new String[]{"twradio-auto-%"}, MediaStore.MediaColumns.DISPLAY_NAME + " DESC")) {
+                int n = 0;
+                while (q != null && q.moveToNext()) {
+                    if (++n <= keep) continue;
+                    Uri u = android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, q.getLong(0));
+                    try { cr.delete(u, null, null); } catch (Exception ignored) { }
+                }
+            }
+        } else {
+            File dir = new File(c.getExternalFilesDir(null), "files");
+            File[] fs = dir.listFiles((d, n) -> n.startsWith("twradio-auto-"));
+            if (fs != null && fs.length > keep) {
+                java.util.Arrays.sort(fs, (a, b) -> b.getName().compareTo(a.getName()));
+                for (int i = keep; i < fs.length; i++) //noinspection ResultOfMethodCallIgnored
+                    fs[i].delete();
+            }
+        }
+    }
+
     /** Reads a whole text file chosen by the user. */
     public static String read(Context c, Uri uri) throws Exception {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
