@@ -261,43 +261,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
     /** After a scan: arranged by itself into the area's list, sorted by name; "בטל" undoes it. */
     private void offerScanList() {
         final List<String> found = ctl.scanResult;
-        if (found.isEmpty()) { ctl.scanResult = null; return; }
-        final int n = found.size();
-        final String[] name = new String[1];
-        withUndo("נמצאו " + n + " תחנות · סודרו ברשימה", () -> name[0] = ctl.organizeScan());
-        if (true) return;
-        final EditText e = new EditText(this);
-        e.setText("סריקה " + new java.text.SimpleDateFormat("d.M", java.util.Locale.US).format(new java.util.Date()));
-        e.setSelectAllOnFocus(true);
-        FrameLayout f = new FrameLayout(this);
-        f.setPadding(dp(20), dp(8), dp(20), 0);
-        f.addView(e);
-        String more = "";
-        scanDialog = new AlertDialog.Builder(this)
-                .setTitle("נמצאו " + found.size() + " תחנות")
-                .setMessage("לשמור את כולן כרשימה חדשה? הרשימות הקיימות לא ישתנו." + more
-                        + " שמות התחנות יתמלאו לבד כשתשמע אותן.")
-                .setView(f)
-                .setPositiveButton("שמור כרשימה חדשה", (d, w) -> {
-                    String name = e.getText().toString().trim();
-                    ctl.saveScanAsLists(name.isEmpty() ? "סריקה" : name);
-                    render();
-                })
-                .setNeutralButton("שמור כרשימה של האזור הזה", (d, w) -> {
-                    String name = e.getText().toString().trim();
-                    ctl.saveScanAsLists(name.isEmpty() ? "סריקה" : name);
-                    String here = LocationTracker.get().area();
-                    if (here != null) {
-                        for (Store.PresetList o : store.lists) if (here.equals(o.area)) o.area = "";
-                        store.active().area = here;
-                        store.save();
-                    }
-                    render();
-                })
-                .setNegativeButton("לא עכשיו", (d, w) -> ctl.scanResult = null)
-                .setOnCancelListener(d -> ctl.scanResult = null)
-                .setOnDismissListener(d -> scanDialog = null)
-                .show();
+        if (found == null || found.isEmpty()) { ctl.scanResult = null; return; }
+        withUndo("נמצאו " + found.size() + " תחנות · סודרו ברשימה לפי שמות", () -> ctl.organizeScan());
     }
 
     void addList() {
