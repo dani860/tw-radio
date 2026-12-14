@@ -19,18 +19,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: TwRadio-apk
           path: app/build/outputs/apk/debug/*.apk
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk TwRadio.apk
-      - name: Publish as "latest" release (direct download link)
+      - name: Rename APK and write version.json
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk TwRadio.apk
+          echo "{\"versionCode\": $((1000 + GITHUB_RUN_NUMBER)), \"versionName\": \"1.0 (בנייה ${GITHUB_RUN_NUMBER})\"}" > version.json
+          cat version.json
+      - name: Publish as "latest" release (direct download link) - main only
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: TwRadio (latest build)
           prerelease: true
-          files: TwRadio.apk
+          files: |
+            TwRadio.apk
+            version.json

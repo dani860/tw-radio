@@ -638,7 +638,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
     }
 
     static final String APK_URL = "https://github.com/dani860/tw-radio/releases/download/latest/TwRadio.apk";
-    private static final String VERSION_URL = "https://raw.githubusercontent.com/dani860/tw-radio/main/app/build.gradle";
+    /** Written by the build next to the APK, so only a version that really was built is offered. */
+    private static final String VERSION_URL = "https://github.com/dani860/tw-radio/releases/download/latest/version.json";
 
     /** Compares this version with the newest one on GitHub and offers the download link. */
     void checkUpdate() {
@@ -657,13 +658,13 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 con.setReadTimeout(8000);
                 java.io.BufferedReader r = new java.io.BufferedReader(
                         new java.io.InputStreamReader(con.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
                 String line;
-                while ((line = r.readLine()) != null) {
-                    line = line.trim();
-                    if (line.startsWith("versionCode")) latest = Integer.parseInt(line.replaceAll("[^0-9]", ""));
-                    if (line.startsWith("versionName")) name = line.replaceAll(".*\"(.*)\".*", "$1");
-                }
+                while ((line = r.readLine()) != null) sb.append(line);
                 r.close();
+                org.json.JSONObject j = new org.json.JSONObject(sb.toString());
+                latest = j.optInt("versionCode", -1);
+                name = j.optString("versionName", "");
                 result = null;
             } catch (Exception e) {
                 result = "לא הצלחתי לבדוק (אין אינטרנט?): " + e.getMessage();

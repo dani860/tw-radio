@@ -6,8 +6,10 @@ android {
         applicationId 'com.dani.twradio'
         minSdk 26
         targetSdk 31
-        versionCode 16
-        versionName "1.0-beta5"
+        // CI builds number themselves (1000 + run number), so every build is newer than the last
+        def run = System.getenv("GITHUB_RUN_NUMBER")
+        versionCode run ? 1000 + run.toInteger() : 17
+        versionName run ? "1.0 (בנייה " + run + ")" : "1.0-dev"
     }
     // Same signing key on every build, so a new APK installs over the old one
     // and keeps the stations. (A debug key: not a secret.)
@@ -22,9 +24,12 @@ android {
     buildTypes {
         debug { signingConfig signingConfigs.debug }
     }
+    testOptions { unitTests.returnDefaultValues = true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
     // Stub only for compiling; the real class lives in the head unit's system
     compileOnly project(':twstub')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20231013'
 }

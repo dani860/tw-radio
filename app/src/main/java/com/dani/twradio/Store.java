@@ -673,6 +673,9 @@ public final class Store {
         saveNow();
     }
 
+    /** An empty store that lives only in memory (unit tests). */
+    static Store forTest() throws Exception { return new Store("{\"stations\":[]}"); }
+
     /** Parse-only instance used by {@link #restore}. */
     private Store(String json) throws Exception {
         prefs = null;
