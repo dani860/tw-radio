@@ -49,7 +49,8 @@ public final class Controller implements RadioCore.Listener {
             if (pi == 0 && name.isEmpty()) return;
             boolean am = !RadioCore.isFmRaw(freq);
             if (name.matches("[0-9.]+")) name = ""; // a bare frequency is not a station name
-            store.observe(freq, name, pi, am);
+            Store.Station st = store.observe(freq, name, pi, am);
+            presetIds.put(idx, st.id);
             changed();
         };
     }
@@ -69,6 +70,25 @@ public final class Controller implements RadioCore.Listener {
     }
 
     private final java.util.Set<String> importedPresets = new java.util.HashSet<>();
+    private final java.util.TreeMap<Integer, String> presetIds = new java.util.TreeMap<>();
+
+    /** Makes a list of the stations stored in the original radio, in its order. */
+    public void importRadioList(final Runnable done) {
+        importedPresets.clear();
+        presetIds.clear();
+        core.write(RadioCore.MSG_STATUS, 255);
+        core.post(() -> {
+            Store.PresetList l = new Store.PresetList("מהרדיו המקורי");
+            for (String id : presetIds.values()) if (store.stations.containsKey(id) && !l.slots.contains(id)) l.slots.add(id);
+            if (!l.slots.isEmpty()) {
+                store.lists.add(l);
+                store.activeList = store.lists.size() - 1;
+                store.save();
+            }
+            changed();
+            done.run();
+        }, 2000);
+    }
 
     public void addUi(UiListener l) { if (!ui.contains(l)) ui.add(l); }
     public void removeUi(UiListener l) { ui.remove(l); }
@@ -533,6 +553,7 @@ public final class Controller implements RadioCore.Listener {
             core.post(this, 3000);
             learnLocation();
             checkNewArea();
+            checkAreaList();
             boolean j = offerJoin();
             if (j != joinShown) { joinShown = j; changed(); }
             if (!store.autoFollow || busy || scanning || core.freq <= 0) return;
@@ -588,6 +609,35 @@ public final class Controller implements RadioCore.Listener {
     }
 
     public void dismissNewArea() { newAreaOffer = null; changed(); }
+
+    // ---- lists that turn on by themselves in their area (only lists the user marked) ----
+    private String lastArea = null;
+    private int listBeforeArea = -1;
+
+    private void checkAreaList() {
+        String area = LocationTracker.get().area();
+        if (area == null || area.equals(lastArea)) return;
+        lastArea = area;
+        int match = -1;
+        for (int i = 0; i < store.lists.size(); i++) if (area.equals(store.lists.get(i).area)) match = i;
+        if (match >= 0 && match != store.activeList) {
+            if (listBeforeArea < 0) listBeforeArea = store.activeList;
+            store.activeList = match;
+            store.save();
+            setStatus("עברתי לרשימה \"" + store.lists.get(match).name + "\" (האזור שלה)");
+            core.post(() -> setStatus(""), 5000);
+            changed();
+        } else if (match < 0 && listBeforeArea >= 0) {
+            if (listBeforeArea < store.lists.size()) {
+                store.activeList = listBeforeArea;
+                store.save();
+                setStatus("חזרתי לרשימה \"" + store.active().name + "\"");
+                core.post(() -> setStatus(""), 5000);
+            }
+            listBeforeArea = -1;
+            changed();
+        }
+    }
 
     // ================= scan =================
     //

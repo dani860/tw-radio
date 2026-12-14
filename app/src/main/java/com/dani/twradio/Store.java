@@ -152,6 +152,8 @@ public final class Store {
     /** A list of station buttons. No fixed size: it grows as stations are saved. */
     public static final class PresetList {
         public String name;
+        /** ~10 km area (LocationTracker.area) where this list turns on by itself; "" = never. */
+        public String area = "";
         public final java.util.ArrayList<String> slots = new java.util.ArrayList<>();
         PresetList(String name) { this.name = name; }
 
@@ -182,6 +184,8 @@ public final class Store {
     public boolean autoFollow = false;
     /** The radio's own AF (automatic frequency jumping): off unless the user turns it on. */
     public boolean afWanted = false;
+    /** Back on the main screen: false = radio off (like the stock radio), true = keep playing. */
+    public boolean backKeepsPlaying = false;
     /** ~10 km areas already scanned, and areas where a scan was already offered. */
     public final java.util.Set<String> scannedAreas = new java.util.LinkedHashSet<>();
     public final java.util.Set<String> offeredAreas = new java.util.LinkedHashSet<>();
@@ -615,12 +619,14 @@ public final class Store {
             JSONArray slots = new JSONArray();
             for (String id : l.slots) slots.put(id == null ? "" : id);
             o.put("slots", slots);
+            if (!l.area.isEmpty()) o.put("area", l.area);
             la.put(o);
         }
         root.put("lists", la);
         root.put("active", activeList);
         root.put("follow", autoFollow);
         root.put("afw", afWanted);
+        root.put("backKeeps", backKeepsPlaying);
         root.put("scannedAreas", new JSONArray(scannedAreas));
         root.put("offeredAreas", new JSONArray(offeredAreas));
         root.put("wheel", wheelControl);
@@ -661,6 +667,7 @@ public final class Store {
         stepRaw = tmp.stepRaw;
         currentStationId = tmp.currentStationId;
         afWanted = tmp.afWanted;
+        backKeepsPlaying = tmp.backKeepsPlaying;
         scannedAreas.clear();
         scannedAreas.addAll(tmp.scannedAreas);
         offeredAreas.clear();
@@ -721,11 +728,13 @@ public final class Store {
                 l.slots.add(id.isEmpty() ? null : id);
             }
             l.trim();
-                lists.add(l);
+            l.area = o.optString("area", "");
+            lists.add(l);
         }
         activeList = root.optInt("active", 0);
         autoFollow = root.optBoolean("follow", false);
         afWanted = root.optBoolean("afw", false);
+        backKeepsPlaying = root.optBoolean("backKeeps", false);
         JSONArray scA = root.optJSONArray("scannedAreas");
         if (scA != null) for (int i = 0; i < scA.length(); i++) scannedAreas.add(scA.optString(i));
         JSONArray ofA = root.optJSONArray("offeredAreas");

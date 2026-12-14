@@ -53,10 +53,65 @@ public class MainActivity extends Activity implements Controller.UiListener {
         buildUi();
         render();
         if (store.loadProblem != null) { toastDialog(store.loadProblem); store.loadProblem = null; }
-        if (LocationTracker.permitted(this)) LocationTracker.get().start(this);
-        else requestPermissions(new String[]{
-                android.Manifest.permission.ACCESS_FINE_LOCATION,
-                android.Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+        if (store.stations.isEmpty()) welcome();
+        else askLocation();
+    }
+
+    /** Location is asked for with one sentence saying what it is for. */
+    private void askLocation() {
+        if (LocationTracker.permitted(this)) { LocationTracker.get().start(this); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("מיקום")
+                .setMessage("המיקום משמש רק כדי לבחור בכל מקום את התדר שנקלט הכי טוב. הוא לא נשלח לשום מקום.")
+                .setPositiveButton("אישור", (d, w) -> requestPermissions(new String[]{
+                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION}, 1))
+                .setNegativeButton("לא עכשיו", null)
+                .show();
+    }
+
+    /** First start (no stations yet): three big ways to begin. */
+    private void welcome() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        String[][] opts = {
+                {"ייבא את התחנות מהרדיו המקורי", "התחנות השמורות ברדיו נכנסות כרשימה"},
+                {"סרוק עכשיו", "בערך דקה; התוצאה נשמרת כרשימה"},
+                {"שחזר מגיבוי", "מקובץ שנשמר קודם"}};
+        for (int i = 0; i < opts.length; i++) {
+            final int k = i;
+            LinearLayout b = new LinearLayout(this);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setGravity(Gravity.CENTER_VERTICAL);
+            b.setPadding(dp(24), 0, dp(24), 0);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(16));
+            bg.setColor(i == 0 ? (ACCENT & 0x00FFFFFF) | 0x33000000 : 0x14FFFFFF);
+            if (i == 0) bg.setStroke(dp(2), ACCENT);
+            b.setBackground(bg);
+            b.addView(text(opts[i][0], 22, TEXT, true));
+            b.addView(text(opts[i][1], 16, TEXT_DIM, false));
+            b.setOnClickListener(v -> {
+                dlg[0].dismiss();
+                if (k == 0) ctl.importRadioList(() -> {
+                    render();
+                    toastDialog(store.stations.isEmpty() ? "לא נמצאו תחנות שמורות ברדיו. אפשר לסרוק." : "יובאו " + store.active().size() + " תחנות.");
+                    askLocation();
+                });
+                else if (k == 1) { ctl.startScan(); askLocation(); }
+                else startRestore();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(110));
+            lp.bottomMargin = dp(12);
+            box.addView(b, lp);
+        }
+        dlg[0] = new AlertDialog.Builder(this)
+                .setTitle("ברוך הבא. איך להתחיל?")
+                .setView(box)
+                .setNegativeButton("אחר כך", (d, w) -> askLocation())
+                .show();
     }
 
     @Override
@@ -116,6 +171,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     /** Back on the main screen closes the radio, as in the stock app. Home keeps it playing. */
     @Override
     public void onBackPressed() {
+        if (store.backKeepsPlaying) { moveTaskToBack(true); return; }
         core.radioOff();
         finish();
     }
@@ -364,6 +420,17 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     ctl.saveScanAsLists(name.isEmpty() ? "סריקה" : name);
                     render();
                 })
+                .setNeutralButton("שמור כרשימה של האזור הזה", (d, w) -> {
+                    String name = e.getText().toString().trim();
+                    ctl.saveScanAsLists(name.isEmpty() ? "סריקה" : name);
+                    String here = LocationTracker.get().area();
+                    if (here != null) {
+                        for (Store.PresetList o : store.lists) if (here.equals(o.area)) o.area = "";
+                        store.active().area = here;
+                        store.save();
+                    }
+                    render();
+                })
                 .setNegativeButton("לא עכשיו", (d, w) -> ctl.scanResult = null)
                 .setOnCancelListener(d -> ctl.scanResult = null)
                 .setOnDismissListener(d -> scanDialog = null)
@@ -480,11 +547,25 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     void listMenu(final int idx) {
         final Store.PresetList l = store.lists.get(idx);
+        final String here = LocationTracker.get().area();
+        final String areaItem = !l.area.isEmpty() ? "להפסיק להפעיל לבד לפי אזור"
+                : (here != null ? "להפעיל לבד כשאני באזור הזה" : "הפעלה לפי אזור (צריך מיקום)");
         String[] items = store.lists.size() > 1
-                ? new String[]{"שנה שם", "שכפל", "מחק"} : new String[]{"שנה שם", "שכפל"};
+                ? new String[]{"שנה שם", "שכפל", areaItem, "מחק"} : new String[]{"שנה שם", "שכפל", areaItem};
         new AlertDialog.Builder(this)
                 .setTitle(l.name)
                 .setItems(items, (d, w) -> {
+                    if (w == 2) {
+                        if (!l.area.isEmpty()) { l.area = ""; toastDialog("הרשימה לא תופעל יותר לבד."); }
+                        else if (here != null) {
+                            for (Store.PresetList o : store.lists) if (here.equals(o.area)) o.area = "";
+                            l.area = here;
+                            toastDialog("כשתגיע לאזור הזה (כ־10 ק״מ סביב המקום הנוכחי), הרשימה \"" + l.name + "\" תופעל לבד. כשתצא ממנו, תחזור הרשימה הקודמת.");
+                        } else toastDialog("עדיין אין מיקום. נסה שוב כשה־GPS יקלוט.");
+                        store.save();
+                        return;
+                    }
+                    if (w == 3) w = 2; // "מחק" moved one down
                     if (w == 0) askText("שם הרשימה", l.name, s -> { l.name = s; store.save(); render(); });
                     else if (w == 1) {
                         Store.PresetList c = new Store.PresetList(l.name + " (עותק)");
@@ -673,6 +754,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     /** One settings page in sections (final spec): reception, display, control, data, advanced. */
     void showSettings() {
+        new SettingsScreen(this, ctl, T).show();
+    }
+
+    void oldSettings() {
         String[] sections = {"קליטה", "תצוגה", "שליטה", "נתונים", "מתקדם"};
         new AlertDialog.Builder(this)
                 .setTitle("הגדרות")
@@ -794,7 +879,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void chooseTheme() {
+    void chooseTheme() {
         String[] names = new String[Theme.ALL.length];
         for (int i = 0; i < names.length; i++) names[i] = Theme.ALL[i].title;
         new AlertDialog.Builder(this)
@@ -803,7 +888,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void doBackup() {
+    void doBackup() {
         try {
             toastDialog("הגיבוי נשמר בקובץ:\n" + LogExport.backup(this));
         } catch (Exception e) {
@@ -811,7 +896,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         }
     }
 
-    private void startRestore() {
+    void startRestore() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
@@ -848,7 +933,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    private void confirmDeleteAll() {
+    void confirmDeleteAll() {
         new AlertDialog.Builder(this)
                 .setMessage("למחוק את כל התחנות? הרשימות יתרוקנו. כדאי לגבות קודם.")
                 .setPositiveButton("מחק", (d2, w2) -> {
