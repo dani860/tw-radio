@@ -110,4 +110,16 @@ public class StoreTest {
         assertEquals("1:2", t.active().area);
         assertTrue(t.scannedAreas.contains("3:4"));
     }
+
+    @Test public void anotherStationOnTheSameFrequencyDoesNotTakeItAway() throws Exception {
+        Store s = fresh();
+        Store.Station galey = s.observe(9480, "GALEY E", 0x441C, false);
+        s.observe(10650, "GALEY IL", 0x441C, false);
+        s.active().set(0, galey.id);
+        Store.Station other = s.observe(9480, "MONTE CA", 0x5A01, false);
+        assertNotSame(galey, other);
+        assertNotNull(galey.find(9480));   // still Galey's frequency (elsewhere)
+        assertEquals(2, galey.freqs.size());
+        assertEquals(galey.id, s.active().get(0)); // the button did not change
+    }
 }

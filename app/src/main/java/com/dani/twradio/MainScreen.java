@@ -246,7 +246,7 @@ final class MainScreen {
 
         LinearLayout center = row();
         center.setLayoutDirection(View.LAYOUT_DIRECTION_LTR); // low frequencies on the left
-        center.addView(arrow(false), lp(px(96), px(160)));
+        center.addView(arrowColumn(false, 96, 120, false), lp(px(96), -2));
         LinearLayout now = column();
         now.setGravity(Gravity.CENTER);
         name = tv("", T.nameSize, T.name(), T.text);
@@ -267,7 +267,7 @@ final class MainScreen {
         now.addView(status, lp(-1, -2));
         now.addView(actions(), gapTop(-1, -2, 14));
         center.addView(now, weight(0, -2, 1f));
-        center.addView(arrow(true), lp(px(96), px(160)));
+        center.addView(arrowColumn(true, 96, 120, false), lp(px(96), -2));
         col.addView(center, weight(-1, 0, 1f));
 
         col.addView(presets, gapTop(-1, px(104), 4));
@@ -302,12 +302,23 @@ final class MainScreen {
         LinearLayout center = row();
         center.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         boolean knob = !is(Theme.LCD);
-        center.addView(arrow(false), knob ? lp(px(92), px(92)) : lp(px(84), px(200)));
+        center.addView(arrowColumn(false, knob ? 92 : 84, 150, knob), lp(px(knob ? 92 : 84), -2));
+        LinearLayout disp = column();
+        disp.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         View display = is(Theme.RETRO) ? retroScale() : is(Theme.TUBES) ? tubesDisplay() : lcdDisplay();
-        LinearLayout.LayoutParams dl = weight(0, is(Theme.LCD) ? px(300) : -2, 1f);
+        disp.addView(display, lp(-1, is(Theme.LCD) ? px(236) : -2));
+        if (!is(Theme.RETRO)) {
+            dial = new DialBar(a, s, T.accent, T.text, T.dim);
+            dial.centered = true;
+            dial.labelSize = 16;
+            dial.listener = raw -> { core.takeAudio(); ctl.tuneTo(raw, null); };
+            dial.setBackground(box(is(Theme.LCD) ? T.panel : FxViews.alpha(Color.BLACK, 0.25f), 12, 0, 0));
+            disp.addView(dial, gapTop(-1, px(70), 12));
+        }
+        LinearLayout.LayoutParams dl = weight(0, -2, 1f);
         dl.setMargins(px(18), 0, px(18), 0);
-        center.addView(display, dl);
-        center.addView(arrow(true), knob ? lp(px(92), px(92)) : lp(px(84), px(200)));
+        center.addView(disp, dl);
+        center.addView(arrowColumn(true, knob ? 92 : 84, 150, knob), lp(px(knob ? 92 : 84), -2));
         col.addView(center, weight(-1, 0, 1f));
 
         LinearLayout tabRow = row();
@@ -346,8 +357,9 @@ final class MainScreen {
         dial.labelSize = 20;
         dial.labelFace = T.freq();
         dial.markColor = Color.rgb(122, 74, 30);
+        dial.centered = true;
         dial.listener = raw -> { core.takeAudio(); ctl.tuneTo(raw, null); };
-        panel.addView(dial, gapTop(-1, px(118), 6));
+        panel.addView(dial, gapTop(-1, px(104), 4));
         frame.addView(panel, new FrameLayout.LayoutParams(-1, -2));
         return frame;
     }
@@ -476,10 +488,16 @@ final class MainScreen {
         panel.addView(act, gapTop(-1, -2, 6));
         LinearLayout arrows = row();
         arrows.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        LinearLayout.LayoutParams s1 = weight(0, px(80), 0.7f);
+        s1.rightMargin = px(10);
+        arrows.addView(seekButton(false), s1);
         LinearLayout.LayoutParams a1 = weight(0, px(80), 1f);
-        a1.rightMargin = px(12);
+        a1.rightMargin = px(10);
         arrows.addView(arrow(false), a1);
-        arrows.addView(arrow(true), weight(0, px(80), 1f));
+        LinearLayout.LayoutParams a2 = weight(0, px(80), 1f);
+        a2.rightMargin = px(10);
+        arrows.addView(arrow(true), a2);
+        arrows.addView(seekButton(true), weight(0, px(80), 0.7f));
         panel.addView(arrows, gapTop(-1, px(80), 14));
         root.addView(panel, lp(px(430), -1));
 
@@ -544,9 +562,31 @@ final class MainScreen {
         iv.setTint(T.arrowText);
         f.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         f.setOnClickListener(v -> { core.takeAudio(); ctl.stepTenth(up); });
-        f.setOnLongClickListener(v -> { core.takeAudio(); core.seek(up); return true; });
-        f.setContentDescription(up ? "תדר למעלה (לחיצה ארוכה: חיפוש)" : "תדר למטה (לחיצה ארוכה: חיפוש)");
+        f.setContentDescription(up ? "תדר למעלה" : "תדר למטה");
         return f;
+    }
+
+    /** ⏩ / ⏪ : seek to the next station (stops at saved frequencies too). */
+    private View seekButton(boolean up) {
+        FrameLayout f = new FrameLayout(a);
+        int c = is(Theme.TRANSISTOR) ? T.accent : (is(Theme.RETRO) ? T.text : T.accent);
+        int fill = is(Theme.TRANSISTOR) ? Color.rgb(247, 239, 217) : FxViews.alpha(c, 0.12f);
+        f.setBackground(box(fill, 28, c, 1.5f));
+        FxViews.IconView iv = new FxViews.IconView(a, up ? FxViews.IconView.SEEK_FWD : FxViews.IconView.SEEK_BACK, s * 1.1f);
+        iv.setTint(c);
+        f.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        f.setOnClickListener(v -> ctl.seekNext(up));
+        f.setContentDescription(up ? "חיפוש תחנה למעלה" : "חיפוש תחנה למטה");
+        return f;
+    }
+
+    /** A step arrow with its seek button under it. */
+    private View arrowColumn(boolean up, int w, int stepH, boolean round) {
+        LinearLayout c = column();
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.addView(arrow(up), lp(px(w), px(round ? w : stepH)));
+        c.addView(seekButton(up), gapTop(px(w), px(52), 12));
+        return c;
     }
 
     private View bottomBar(boolean separate) {
@@ -961,6 +1001,11 @@ final class MainScreen {
         int needle = 0xFFFF3B4E, markColor = 0;
         float labelSize = 12;
         Typeface labelFace;
+        /** Centered: the needle stays in the middle and the scale moves under it. */
+        boolean centered = false;
+        int span = 800; // visible range when centered (raw units: 800 = 8 MHz FM)
+        private int startCenter, pending = -1;
+        private long pendingAt;
         private int preview = -1;
         private final float s;
         private final int accent, text, dim;
@@ -993,7 +1038,64 @@ final class MainScreen {
             return Math.max(min, Math.min(max, r));
         }
 
+        private int centerValue() {
+            if (preview > 0) return preview;
+            if (pending > 0) {
+                if (pending == current || android.os.SystemClock.elapsedRealtime() - pendingAt > 3000) pending = -1;
+                else return pending;
+            }
+            return current > 0 ? current : (min + max) / 2;
+        }
+
+        private float cx(int raw, int center) {
+            return getWidth() / 2f + (raw - center) * getWidth() / (float) span;
+        }
+
+        private int snapRaw(float v) {
+            int r = Math.round(v / grid) * grid;
+            return Math.max(min, Math.min(max, r));
+        }
+
+        private void drawCentered(Canvas c) {
+            float h = getHeight(), w = getWidth();
+            int center = centerValue();
+            int sp = grid == 10 ? span : 72 * grid;
+            span = sp;
+            float base = h * 0.58f;
+            int lo = center - sp / 2 - grid, hi = center + sp / 2 + grid;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1, 1.5f * s));
+            int step = grid; // every 0.1 MHz
+            for (int r = ((Math.max(min, lo) + step - 1) / step) * step; r <= Math.min(max, hi); r += step) {
+                boolean big = r % (grid * 10) == 0, mid = r % (grid * 5) == 0;
+                float len = (big ? 26 : mid ? 16 : 8) * s;
+                p.setColor(FxViews.alpha(dim, big ? 0.9f : mid ? 0.6f : 0.35f));
+                float x = cx(r, center);
+                c.drawLine(x, base - len, x, base, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setTypeface(labelFace != null ? labelFace : (Fonts.digitsLight != null ? Fonts.digitsLight : Typeface.DEFAULT));
+            p.setTextSize(labelSize * s);
+            p.setColor(FxViews.alpha(text, 0.85f));
+            p.setTextAlign(Paint.Align.CENTER);
+            int ls = grid * 10;
+            for (int r = ((Math.max(min, lo) + ls - 1) / ls) * ls; r <= Math.min(max, hi); r += ls)
+                c.drawText(grid == 10 ? String.valueOf(r / 100) : String.valueOf(r), cx(r, center), h - 6 * s, p);
+            p.setColor(markColor != 0 ? markColor : accent);
+            for (int r : marks) if (r >= lo && r <= hi) c.drawCircle(cx(r, center), base - 34 * s, 4 * s, p);
+            // the needle, fixed in the middle
+            p.setColor(needle);
+            c.drawRect(w / 2 - 2 * s, 2 * s, w / 2 + 2 * s, base + 6 * s, p);
+            if (preview > 0) {
+                p.setTypeface(Fonts.digits != null ? Fonts.digits : Typeface.DEFAULT_BOLD);
+                p.setTextSize(15 * s);
+                p.setColor(needle);
+                c.drawText(grid == 10 ? RadioCore.formatFreq(preview) : String.valueOf(preview), w / 2, base + 26 * s, p);
+            }
+        }
+
         @Override protected void onDraw(Canvas c) {
+            if (centered) { drawCentered(c); return; }
             float h = getHeight();
             float base = h * 0.62f;
             // ticks: every 0.5 MHz (FM) / 45 kHz (AM), taller every 1 MHz
@@ -1041,24 +1143,37 @@ final class MainScreen {
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    // a short touch does nothing: only a real drag (20 px) tunes
                     getParent().requestDisallowInterceptTouchEvent(true);
                     downX = e.getX();
                     dragged = false;
+                    startCenter = centerValue();
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (!dragged && Math.abs(e.getX() - downX) < 20) return true;
                     dragged = true;
-                    preview = raw(e.getX());
+                    // centered: the scale follows the finger (drag left = higher); else the marker does
+                    preview = centered ? snapRaw(startCenter - (e.getX() - downX) * span / Math.max(1f, getWidth())) : raw(e.getX());
                     invalidate();
                     return true;
-                case MotionEvent.ACTION_UP:
-                    int r = raw(e.getX());
-                    preview = -1;
-                    invalidate();
-                    if (dragged && listener != null && r != current) listener.tune(r);
+                case MotionEvent.ACTION_UP: {
+                    int r;
+                    if (centered) {
+                        // a drag tunes to what is under the needle; a tap brings the tapped point to the middle
+                        r = dragged ? preview : snapRaw(startCenter + (e.getX() - getWidth() / 2f) * span / Math.max(1f, getWidth()));
+                        pending = r;
+                        pendingAt = android.os.SystemClock.elapsedRealtime();
+                        preview = -1;
+                        invalidate();
+                        if (listener != null && r > 0 && r != current) listener.tune(r);
+                    } else {
+                        r = raw(e.getX());
+                        preview = -1;
+                        invalidate();
+                        if (dragged && listener != null && r != current) listener.tune(r);
+                    }
                     dragged = false;
                     return true;
+                }
                 case MotionEvent.ACTION_CANCEL:
                     preview = -1;
                     invalidate();

@@ -258,9 +258,14 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private AlertDialog scanDialog;
 
     /** After a scan: offer to keep everything it found as a new list. */
+    /** After a scan: arranged by itself into the area's list, sorted by name; "בטל" undoes it. */
     private void offerScanList() {
         final List<String> found = ctl.scanResult;
         if (found.isEmpty()) { ctl.scanResult = null; return; }
+        final int n = found.size();
+        final String[] name = new String[1];
+        withUndo("נמצאו " + n + " תחנות · סודרו ברשימה", () -> name[0] = ctl.organizeScan());
+        if (true) return;
         final EditText e = new EditText(this);
         e.setText("סריקה " + new java.text.SimpleDateFormat("d.M", java.util.Locale.US).format(new java.util.Date()));
         e.setSelectAllOnFocus(true);

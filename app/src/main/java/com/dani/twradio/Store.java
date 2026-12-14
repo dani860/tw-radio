@@ -40,6 +40,18 @@ public final class Store {
         public int raw;
         public int score;      // grows when RDS confirms the station on this frequency
         public long lastOk;
+        /**
+         * ~10 km areas where ANOTHER station was heard on this frequency (the same frequency is
+         * used by different stations in different parts of the country). There this frequency
+         * is tried last; everywhere else it stays this station's.
+         */
+        public final java.util.Set<String> otherHere = new java.util.TreeSet<>();
+
+        public boolean takenHere() {
+            String a = LocationTracker.get().area();
+            return a != null && otherHere.contains(a);
+        }
+
         /** Last time the radio showed stereo here (strong signal), 0 = never seen. */
         public long stereoAt;
         /** How long the PI took to arrive the last time (ms), 0 = unknown; short = clean signal. */
@@ -72,6 +84,7 @@ public final class Store {
 
         /** How good this frequency is around the current location (0 when unknown). */
         public int localScore() {
+            if (takenHere()) return -1000;
             LocationTracker lt = LocationTracker.get();
             String c = lt.cell();
             if (c == null) return 0;
@@ -428,17 +441,23 @@ public final class Store {
             else if (!st.knowsName(name) && st.aliases.size() < 20) st.aliases.add(name);
         }
 
-        // A frequency belongs to one station only.
+        // Another station on this frequency? An unnamed entry was this one all along (its
+        // buttons follow). A named station keeps its frequency: the same frequency belongs to
+        // different stations in different areas, so it is only marked "someone else here".
+        String area = LocationTracker.get().area();
         for (Station o : new ArrayList<>(stations.values())) {
             if (o == st) continue;
             Freq f = o.find(raw);
-            if (f != null && (pi != 0 || !name.isEmpty())) {
+            if (f == null || (pi == 0 && name.isEmpty())) continue;
+            if (!o.hasRds()) {
                 o.freqs.remove(f);
-                if (o.freqs.isEmpty() && o.id.startsWith("F:")) {
-                    // the unnamed station was this one all along: its buttons now play this one
+                if (o.freqs.isEmpty()) {
                     stations.remove(o.id);
                     renameRefs(o.id, st.id);
                 }
+            } else {
+                if (area != null) f.otherHere.add(area);
+                f.bad();
             }
         }
         // Added as heard; mergeNeighbours then joins it to its neighbour if they were heard
@@ -449,7 +468,10 @@ public final class Store {
             st.freqs.add(f);
             st.ghosts.remove(raw);
         }
-        if (pi != 0 || !name.isEmpty()) f.good();
+        if (pi != 0 || !name.isEmpty()) {
+            f.good();
+            if (area != null) f.otherHere.remove(area); // heard here itself
+        }
         mergeNeighbours(st);
         stations.put(st.id, st);
         save();
@@ -479,7 +501,8 @@ public final class Store {
 
     /** The station on this frequency, or on a frequency right next to it (same transmitter). */
     public Station byFreq(int raw) {
-        for (Station s : stations.values()) if (s.find(raw) != null) return s;
+        Station exact = byFreqHere(raw);
+        if (exact != null) return exact;
         for (Station s : stations.values()) if (s.findNear(raw) != null) return s;
         return null;
     }
@@ -618,6 +641,7 @@ public final class Store {
                 fo.put("s", f.score);
                 fo.put("t", f.lastOk);
                 if (f.stereoAt > 0) fo.put("st", f.stereoAt);
+                if (!f.otherHere.isEmpty()) fo.put("oh", new JSONArray(f.otherHere));
                 if (f.piMs > 0) fo.put("pm", f.piMs);
                 if (!f.cells.isEmpty()) {
                     JSONObject co = new JSONObject();
@@ -697,6 +721,18 @@ public final class Store {
     /** An empty store that lives only in memory (unit tests). */
     static Store forTest() throws Exception { return new Store("{\"stations\":[]}"); }
 
+    /** Several stations can have a frequency (different areas): the one that is not "someone else here" first. */
+    public Station byFreqHere(int raw) {
+        Station other = null;
+        for (Station s : stations.values()) {
+            Freq f = s.find(raw);
+            if (f == null) continue;
+            if (!f.takenHere()) return s;
+            other = s;
+        }
+        return other;
+    }
+
     /** Parse-only instance used by {@link #restore}. */
     private Store(String json) throws Exception {
         prefs = null;
@@ -726,6 +762,8 @@ public final class Store {
                 f.score = fo.optInt("s", 0);
                 f.lastOk = fo.optLong("t", 0);
                 f.stereoAt = fo.optLong("st", 0);
+                JSONArray oh = fo.optJSONArray("oh");
+                if (oh != null) for (int k = 0; k < oh.length(); k++) f.otherHere.add(oh.optString(k));
                 f.piMs = fo.optInt("pm", 0);
                 JSONObject co = fo.optJSONObject("c");
                 if (co != null) {

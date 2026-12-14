@@ -230,8 +230,11 @@ public final class Controller implements RadioCore.Listener {
 
     private void tryCandidate(final Store.Station st, final List<Store.Freq> cands, final int i) {
         if (i >= cands.size()) {
-            // nothing confirmed: fall back to the best known frequency
-            tuneTo(cands.get(0).raw, ok -> setStatus(""));
+            // nothing confirmed: the button stays as it is; play its best frequency and say so
+            tuneTo(cands.get(0).raw, ok -> {
+                setStatus(st.label() + " לא נקלטת כאן כרגע");
+                core.post(() -> { if (!scanning) setStatus(""); }, 6000);
+            });
             return;
         }
         final int raw = cands.get(i).raw;
@@ -268,16 +271,58 @@ public final class Controller implements RadioCore.Listener {
         int idx = here == null ? -1 : r.indexOf(here);
         final int next = (idx + 1) % r.size();
         final int to = r.get(next).raw;
-        setStatus("תדר " + (next + 1) + " מתוך " + r.size() + ": " + RadioCore.formatFreq(to));
-        tuneTo(to, ok -> core.post(() -> { if (!scanning) setStatus(""); }, 2500));
+        tuneTo(to, null);
     }
 
     // ================= preset lists =================
 
+    /** A button: plays its station; pressed again while it plays = its next frequency. */
     public void playSlot(int slot) {
         String id = store.active().get(slot);
         if (id == null) return;
+        Store.Station cur = currentStation();
+        if (cur != null && cur.id.equals(id) && cur.freqs.size() > 1 && !busy) { nextFrequencyOfCurrent(); return; }
         play(store.stations.get(id));
+    }
+
+    // ---- seek that also stops at saved frequencies ----
+    private int seekStopAt = 0;
+    private boolean seekUp;
+    private long seekStarted;
+
+    /**
+     * Seek to the next station. The radio stops where it hears one; it also stops at a
+     * frequency we have saved on the way, even when that one is too weak for the radio.
+     */
+    public void seekNext(boolean up) {
+        if (scanning) finishScan(false);
+        core.takeAudio();
+        int from = core.freq, best = 0;
+        for (Store.Station st : store.stations.values())
+            for (Store.Freq f : st.freqs) {
+                if (RadioCore.isFmRaw(f.raw) != RadioCore.isFmRaw(from) || f.takenHere()) continue;
+                boolean ahead = up ? f.raw > from + 5 : f.raw < from - 5;
+                if (ahead && (best == 0 || Math.abs(f.raw - from) < Math.abs(best - from))) best = f.raw;
+            }
+        seekStopAt = best;
+        seekUp = up;
+        seekStarted = SystemClock.elapsedRealtime();
+        core.seek(up);
+    }
+
+    private void watchSeek() {
+        if (seekStopAt == 0) return;
+        long el = SystemClock.elapsedRealtime() - seekStarted;
+        boolean seeking = (core.statusFlags & 0x80) != 0;
+        if (el > 1500 && !seeking || el > 20000) { seekStopAt = 0; return; }
+        boolean passed = seekUp ? core.freq >= seekStopAt && core.freq - seekStopAt < 1000
+                : core.freq <= seekStopAt && seekStopAt - core.freq < 1000;
+        if (passed && seeking) {
+            int to = seekStopAt;
+            seekStopAt = 0;
+            core.log("seek: stop at saved " + to);
+            tuneTo(to, null);
+        } else if (passed) seekStopAt = 0;
     }
 
     public void stepList(boolean forward) {
@@ -411,6 +456,7 @@ public final class Controller implements RadioCore.Listener {
     @Override
     public void onRadioChanged() {
         measureQuality();
+        watchSeek();
         if (!afApplied && core.rdsSeen && core.connected && !scanning) {
             afApplied = true;
             if (core.afOn() != store.afWanted) {
@@ -782,6 +828,43 @@ public final class Controller implements RadioCore.Listener {
     }
 
     /** Saves the last scan as one new list. */
+    /**
+     * After a scan, everything arranges itself: each station found (already joined by its
+     * code, with every frequency it was heard on) goes into the list of this area, sorted by
+     * name; scanning the same area again updates that list instead of adding another.
+     * Returns the list's name.
+     */
+    public String organizeScan() {
+        List<String> ids = scanResult;
+        scanResult = null;
+        if (ids == null || ids.isEmpty()) return null;
+        String area = LocationTracker.get().area();
+        Store.PresetList l = null;
+        if (area != null) for (Store.PresetList x : store.lists) if (area.equals(x.area)) l = x;
+        if (l == null) {
+            l = new Store.PresetList("סריקה " + new java.text.SimpleDateFormat("d.M", java.util.Locale.US).format(new java.util.Date()));
+            if (area != null) l.area = area;
+            store.lists.add(l);
+        }
+        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
+        for (String id : l.slots) if (id != null && store.stations.containsKey(id)) all.add(id);
+        for (String id : ids) if (store.stations.containsKey(id)) all.add(id);
+        List<Store.Station> sts = new ArrayList<>();
+        for (String id : all) sts.add(store.stations.get(id));
+        final java.text.Collator col = java.text.Collator.getInstance(new java.util.Locale("he"));
+        java.util.Collections.sort(sts, (x, y) -> {
+            boolean nx = x.hasRds() || !x.customName.isEmpty(), ny = y.hasRds() || !y.customName.isEmpty();
+            if (nx != ny) return nx ? -1 : 1; // unnamed ones at the end
+            return col.compare(x.label(), y.label());
+        });
+        l.slots.clear();
+        for (Store.Station x : sts) l.slots.add(x.id);
+        store.activeList = store.lists.indexOf(l);
+        store.save();
+        changed();
+        return l.name;
+    }
+
     public int saveScanAsLists(String name) {
         List<String> ids = scanResult;
         scanResult = null;
