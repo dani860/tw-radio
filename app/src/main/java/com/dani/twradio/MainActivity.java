@@ -92,7 +92,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         t.setTextIsSelectable(true);
         t.setPadding(dp(16), dp(8), dp(16), dp(8));
         sv.addView(t);
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("האפליקציה נסגרה בפעם הקודמת בגלל תקלה")
                 .setView(sv)
                 .setPositiveButton("העתק", (d, w) -> {
@@ -108,7 +108,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     /** Location is asked for with one sentence saying what it is for. */
     private void askLocation() {
         if (LocationTracker.permitted(this)) { LocationTracker.get().start(this); return; }
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("מיקום")
                 .setMessage("המיקום משמש רק כדי לבחור בכל מקום את התדר שנקלט הכי טוב. הוא לא נשלח לשום מקום.")
                 .setPositiveButton("אישור", (d, w) -> requestPermissions(new String[]{
@@ -155,7 +155,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             lp.bottomMargin = dp(12);
             box.addView(b, lp);
         }
-        dlg[0] = new AlertDialog.Builder(this)
+        dlg[0] = new Glass.Builder(this)
                 .setTitle("ברוך הבא. איך להתחיל?")
                 .setView(box)
                 .setNegativeButton("אחר כך", (d, w) -> askLocation())
@@ -181,6 +181,14 @@ public class MainActivity extends Activity implements Controller.UiListener {
         TEXT = d.text;
         TEXT_DIM = d.dim;
         WARN = d.warn;
+        // every pop-up and secondary screen shares the glass line of theme "שידור"
+        CARD = 0x14FFFFFF;
+        CARD_HI = (Glass.accent(store) & 0x00FFFFFF) | 0x24000000;
+        ACCENT = Glass.accent(store);
+        ACCENT2 = Glass.VIOLET;
+        TEXT = Glass.INK;
+        TEXT_DIM = Glass.DIM;
+        WARN = Glass.AMBER;
     }
 
     private void switchTheme(String id) {
@@ -204,6 +212,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         ctl.addUi(this);
         core.setForeground(true);
         core.takeAudio();
+        NavDuck.get(this).apply(store);
         if (builtNight != Theme.isNight(store)) rebuild();
         render();
         if (skin != null) skin.setActive(true);
@@ -223,6 +232,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     public void onBackPressed() {
         if (store.backKeepsPlaying) { moveTaskToBack(true); return; }
         core.radioOff();
+        NavDuck.get(this).release();
         finish();
     }
 
@@ -298,7 +308,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             items.add("נקה את הכפתור");
             acts.add(() -> withUndo("הכפתור נוקה", () -> store.active().set(slot, null)));
         }
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("כפתור " + (slot + 1))
                 .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
                 .show();
@@ -311,7 +321,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 : (here != null ? "להפעיל לבד כשאני באזור הזה" : "הפעלה לפי אזור (צריך מיקום)");
         String[] items = store.lists.size() > 1
                 ? new String[]{"שנה שם", "שכפל", areaItem, "מחק"} : new String[]{"שנה שם", "שכפל", areaItem};
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle(l.name)
                 .setItems(items, (d, w) -> {
                     if (w == 2) {
@@ -334,7 +344,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                         store.save();
                         render();
                     } else {
-                        new AlertDialog.Builder(this)
+                        new Glass.Builder(this)
                                 .setMessage("למחוק את הרשימה \"" + l.name + "\"?")
                                 .setPositiveButton("מחק", (d2, w2) -> withUndo("הרשימה נמחקה", () -> {
                                     store.lists.remove(idx);
@@ -355,7 +365,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             toastDialog("עדיין אין תחנות. הפעל \"סריקה חכמה\" או האזן לתחנות כדי שיתווספו אוטומטית.");
             return;
         }
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("בחר תחנה")
                 .setItems(describe(all), (d, w) -> cb.picked(all.get(w)))
                 .show();
@@ -424,7 +434,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             ctl.play(all.get(i));
             lv.postDelayed(ad::notifyDataSetChanged, 1500);
         });
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("כל התחנות (" + all.size() + ")")
                 .setView(lv)
                 .setNeutralButton(sortByFreq ? "מיון לפי שם" : "מיון לפי תדר", (d, w) -> {
@@ -440,7 +450,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     void stationMenu(final Store.Station st, final Runnable after) {
         String title = st.label();
         if (!st.aliases.isEmpty()) title += "  (גם: " + android.text.TextUtils.join(", ", st.aliases) + ")";
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle(title)
                 .setItems(new String[]{"הוסף לרשימה הנוכחית", "שנה שם", "מחק תחנה",
                         "צבע", "מזג עם תחנה אחרת (אותה תחנה בשני שמות)", "הפרד תדר לתחנה נפרדת"}, (d, w0) -> {
@@ -454,7 +464,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     } else if (w == 2) {
                         askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); if (after != null) after.run(); });
                     } else if (w == 3) {
-                        new AlertDialog.Builder(this)
+                        new Glass.Builder(this)
                                 .setMessage("למחוק את התחנה \"" + st.label() + "\"?")
                                 .setPositiveButton("מחק", (d2, w2) -> { withUndo("התחנה נמחקה", () -> store.deleteStation(st.id)); if (after != null) after.run(); })
                                 .setNegativeButton("ביטול", null)
@@ -472,7 +482,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     private void pickColor(final Store.Station st) {
         String[] names = {"אוטומטי", "תכלת", "כתום", "ורוד", "סגול", "ירוק", "כחול", "אדום-כתום", "צהוב"};
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("צבע ל" + st.label())
                 .setItems(names, (d, w) -> {
                     st.color = w == 0 ? 0 : Store.PALETTE[w - 1];
@@ -486,7 +496,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         final List<Store.Station> others = store.sortedStations();
         others.remove(st);
         if (others.isEmpty()) { toastDialog("אין תחנות אחרות למזג."); return; }
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("איזו תחנה היא בעצם " + st.label() + "?")
                 .setItems(describe(others), (d, w) -> {
                     Store.Station o = others.get(w);
@@ -502,7 +512,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         final List<Store.Freq> fs = st.ranked();
         String[] items = new String[fs.size()];
         for (int i = 0; i < fs.size(); i++) items[i] = RadioCore.formatFreq(fs.get(i).raw);
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("איזה תדר לא שייך ל" + st.label() + "?")
                 .setItems(items, (d, w) -> {
                     withUndo("התדר הופרד", () -> store.split(st, fs.get(w).raw));
@@ -519,7 +529,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     void chooseTheme() {
         String[] names = new String[Theme.ALL.length];
         for (int i = 0; i < names.length; i++) names[i] = Theme.ALL[i].title;
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("ערכת נושא")
                 .setItems(names, (d, w) -> switchTheme(Theme.ALL[w].id))
                 .show();
@@ -555,7 +565,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             toastDialog("לא הצלחתי לקרוא את הקובץ: " + e);
             return;
         }
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setMessage("לשחזר מהגיבוי? כל התחנות, הרשימות וההגדרות הנוכחיות יוחלפו.")
                 .setPositiveButton("שחזר", (d, w) -> {
                     try {
@@ -571,7 +581,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     }
 
     void confirmDeleteAll() {
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setMessage("למחוק את כל התחנות? הרשימות יתרוקנו. כדאי לגבות קודם.")
                 .setPositiveButton("מחק", (d2, w2) -> {
                     withUndo("כל התחנות נמחקו", () -> {
@@ -591,7 +601,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         t.setPadding(dp(12), dp(12), dp(12), dp(12));
         sv.addView(t);
         sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
-        new AlertDialog.Builder(this).setTitle("יומן תקשורת עם הרדיו").setView(sv)
+        new Glass.Builder(this).setTitle("יומן תקשורת עם הרדיו").setView(sv)
                 .setNeutralButton("שמור לקובץ", (d, w) -> exportLog())
                 .setPositiveButton("סגור", null).show();
     }
@@ -628,7 +638,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     void moreMenu() {
         String[] items = {"הקלד תדר", "אבחון הרדיו", "יומן תקשורת", "מדריך קצר", "בדוק אם יש גרסה חדשה"};
         // "מתקדם" in settings
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setItems(items, (d, w) -> {
                     if (w == 0) askFrequency();
                     else if (w == 1) startActivity(new Intent(this, DiagActivity.class));
@@ -657,7 +667,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         t.setPadding(dp(20), dp(16), dp(20), dp(16));
         t.setLineSpacing(0, 1.15f);
         sv.addView(t);
-        new AlertDialog.Builder(this).setView(sv).setPositiveButton("סגור", null).show();
+        new Glass.Builder(this).setView(sv).setPositiveButton("סגור", null).show();
     }
 
     static final String APK_URL = "https://github.com/dani860/tw-radio/releases/download/latest/TwRadio.apk";
@@ -698,7 +708,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             runOnUiThread(() -> {
                 if (err != null) { toastDialog(err); return; }
                 if (newest <= mine) { toastDialog("יש לך את הגרסה האחרונה."); return; }
-                new AlertDialog.Builder(this)
+                new Glass.Builder(this)
                         .setMessage("יש גרסה חדשה: " + newestName + ". להוריד אותה עכשיו?\n"
                                 + "(אם הבנייה שלה עוד רצה, ייתכן שיורד הקובץ הקודם – נסה שוב בעוד כמה דקות.)")
                         .setPositiveButton("הורד", (d, w) -> {
@@ -723,7 +733,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         FrameLayout f = new FrameLayout(this);
         f.setPadding(dp(20), dp(8), dp(20), 0);
         f.addView(e);
-        new AlertDialog.Builder(this).setTitle(title).setView(f)
+        new Glass.Builder(this).setTitle(title).setView(f)
                 .setPositiveButton("אישור", (d, w) -> {
                     String s = e.getText().toString().trim();
                     if (!s.isEmpty()) cb.ok(s);
@@ -733,7 +743,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     }
 
     void toastDialog(String msg) {
-        new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("אישור", null).show();
+        new Glass.Builder(this).setMessage(msg).setPositiveButton("אישור", null).show();
     }
 
     // =============================================================
@@ -762,14 +772,14 @@ public class MainActivity extends Activity implements Controller.UiListener {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(24), 0, dp(8), 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF0222833);
-        bg.setCornerRadius(dp(16));
+        Glass.Panel bg = new Glass.Panel(dp(16), Math.max(1, dp(1)));
+        bg.glow = Glass.AMBER;
         bar.setBackground(bg);
-        TextView m = text(msg, 18, Color.WHITE, false);
+        bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView m = Glass.text(this, msg, 18, "regular", Glass.INK);
         bar.addView(m, new LinearLayout.LayoutParams(-2, dp(72)));
         m.setGravity(Gravity.CENTER_VERTICAL);
-        TextView b = text("בטל", 20, ACCENT, true);
+        TextView b = Glass.text(this, "בטל", 20, "semibold", Glass.accent(store));
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(24), 0, dp(24), 0);
         bar.addView(b, new LinearLayout.LayoutParams(-2, dp(72)));
@@ -796,7 +806,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         box.setPadding(dp(16), dp(8), dp(16), dp(8));
         final TextView note = text("", 16, TEXT_DIM, false);
         final Runnable[] fill = new Runnable[1];
-        final AlertDialog dlg = new AlertDialog.Builder(this)
+        final AlertDialog dlg = new Glass.Builder(this)
                 .setTitle("התדרים של " + st.label())
                 .setView(new ScrollView(this) {{ addView(box); }})
                 .setNeutralButton("בדוק את כולם", null)
@@ -854,9 +864,13 @@ public class MainActivity extends Activity implements Controller.UiListener {
         final List<Store.Station> all = store.sortedStations();
         for (java.util.Iterator<Store.Station> it = all.iterator(); it.hasNext(); )
             if (it.next().find(raw) != null) it.remove();
+        // the station the national map expects here goes first
+        if (guess != null)
+            for (int i = 0; i < all.size(); i++)
+                if (all.get(i).knowsName(guess) || all.get(i).label().equals(guess)) { all.add(0, all.remove(i)); break; }
         if (all.isEmpty()) { toastDialog("אין עדיין תחנות לחבר אליהן."); return; }
-        new AlertDialog.Builder(this)
-                .setTitle(RadioCore.formatFreq(raw) + " לא שולח שם. איזו תחנה זו?" + (guess != null ? "  (לפי הרשימה: " + guess + ")" : ""))
+        new Glass.Builder(this)
+                .setTitle(RadioCore.formatFreq(raw) + " לא שולח שם. איזו תחנה זו?" + (guess != null ? "  (כנראה " + guess + ")" : ""))
                 .setItems(describe(all), (d, w) -> {
                     final Store.Station st = all.get(w);
                     withUndo(RadioCore.formatFreq(raw) + " חובר ל" + st.label(), () -> store.attachFreq(st, raw));
@@ -868,7 +882,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     /** Scanning stops what plays for about a minute: ask first, in plain words. */
     void confirmScan() {
         if (ctl.scanning) { ctl.stopScan(); return; }
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("לסרוק עכשיו?")
                 .setMessage("מה שמתנגן ייעצר לבערך דקה. הרשימות שלך לא ישתנו: התוצאה תוצע כרשימה חדשה.")
                 .setPositiveButton("סרוק", (d, w) -> ctl.startScan())
@@ -880,7 +894,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     void confirmReplace(final int slot, final Store.Station old) {
         final Store.Station now = ctl.currentStation();
         String nowName = now != null ? now.label() : RadioCore.formatFreq(core.freq);
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("להחליף את " + old.label() + " ב־" + nowName + "?")
                 .setPositiveButton("החלף", (d, w) -> withUndo("הוחלף: " + old.label() + " ← " + nowName,
                         () -> ctl.saveCurrentTo(slot)))

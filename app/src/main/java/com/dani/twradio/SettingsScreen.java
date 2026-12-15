@@ -1,20 +1,25 @@
 package com.dani.twradio;
 
 import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 /**
- * One full-screen settings page: big rows (72 dp+), one short line each, switches on the
- * side. Replaces the nested pop-up menus, so it can be used at a glance while parked.
+ * Settings as one glass panel with tabs on the side (right, in Hebrew order): one
+ * subject on screen at a time, no long scroll. Same line as the main screen: glass
+ * cards with a light rim, IBM Plex Sans Hebrew, one accent. The "מראה" tab holds the
+ * personal look with a live, small copy of the main screen above it.
  */
 final class SettingsScreen {
     private final MainActivity a;
@@ -23,7 +28,14 @@ final class SettingsScreen {
     private final Controller ctl;
     private final Theme T;
     private Dialog dlg;
-    private LinearLayout list;
+    private LinearLayout rail, list;
+    private FrameLayout previewBox;
+    private BroadcastView preview;
+    private int tab = 0;
+
+    private static final String[] TABS = {"מראה", "קליטה", "שמע", "שליטה", "נתונים", "מתקדם"};
+    private static final String[] TAB_LINES = {"ערכה, צבע, זוהר ותנועה", "AF, LOC, מעבר תדר", "הנמכה בזמן ניווט",
+            "הגה, הדלקה, כפתור חזור", "גיבוי ושחזור", "אבחון, יומן, גרסה"};
 
     SettingsScreen(MainActivity a, Controller ctl, Theme t) {
         this.a = a;
@@ -33,7 +45,9 @@ final class SettingsScreen {
         this.T = t;
     }
 
-    private int dp(float v) { return Math.round(v * a.getResources().getDisplayMetrics().density); }
+    private int dp(float v) { return Glass.dp(a, v); }
+
+    private int accent() { return Glass.accent(store); }
 
     void show() {
         dlg = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
@@ -41,57 +55,162 @@ final class SettingsScreen {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackgroundColor(T.background[T.background.length - 1]);
+        root.setBackground(Glass.screenBackground(store));
+        root.setPadding(dp(28), dp(8), dp(28), dp(24));
 
+        // header: title, close
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(24), 0, dp(12), 0);
-        TextView title = text("הגדרות", 28, T.text, true);
+        TextView title = Glass.text(a, "הגדרות", 28, "semibold", Glass.INK);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView close = text("סגור", 22, T.accent, true);
+        TextView close = Glass.text(a, "סגור", 19, "medium", Glass.INK);
         close.setGravity(Gravity.CENTER);
-        close.setPadding(dp(28), 0, dp(28), 0);
+        close.setPadding(dp(30), 0, dp(30), 0);
+        close.setBackground(Glass.button(a, 14, 0));
         close.setOnClickListener(v -> dlg.dismiss());
-        head.addView(close, new LinearLayout.LayoutParams(-2, dp(72)));
-        root.addView(head, new LinearLayout.LayoutParams(-1, dp(80)));
+        head.addView(close, new LinearLayout.LayoutParams(-2, dp(58)));
+        root.addView(head, new LinearLayout.LayoutParams(-1, dp(84)));
+        View line = new View(a);
+        line.setBackgroundColor(0x26AFCDEB);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        ll.bottomMargin = dp(18);
+        root.addView(line, ll);
+
+        // body: tabs on the right, the chosen subject beside them
+        LinearLayout body = new LinearLayout(a);
+        body.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        rail = new LinearLayout(a);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        ScrollView railScroll = new ScrollView(a);
+        railScroll.setVerticalScrollBarEnabled(false);
+        railScroll.addView(rail);
+        body.addView(railScroll, new LinearLayout.LayoutParams(dp(250), -1));
 
         ScrollView sv = new ScrollView(a);
+        sv.setVerticalScrollBarEnabled(false);
         list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(24), 0, dp(24), dp(24));
+        list.setPadding(dp(4), 0, dp(4), dp(8));
         sv.addView(list);
-        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1f);
+        cl.setMarginStart(dp(24));
+        body.addView(sv, cl);
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        fillRail();
         fill();
         dlg.setContentView(root);
-        dlg.setOnDismissListener(d -> a.render());
+        dlg.setOnDismissListener(d -> {
+            if (preview != null) preview.setActive(false);
+            a.render();
+        });
         dlg.show();
         Window w = dlg.getWindow();
         if (w != null) w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
     }
 
-    private void refresh() { list.removeAllViews(); fill(); }
+    private void fillRail() {
+        rail.removeAllViews();
+        for (int i = 0; i < TABS.length; i++) {
+            final int idx = i;
+            boolean on = i == tab;
+            LinearLayout t = new LinearLayout(a);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setPadding(dp(20), dp(10), dp(20), dp(10));
+            t.setMinimumHeight(dp(78));
+            t.setBackground(on ? Glass.chip(a, accent(), true) : Glass.button(a, 14, 0));
+            TextView n = Glass.text(a, TABS[i], 21, on ? "semibold" : "medium", on ? Glass.INK : 0xFFD6E2F0);
+            t.addView(n);
+            TextView l = Glass.text(a, TAB_LINES[i], 14, "regular", on ? accent() : Glass.DIM);
+            l.setPadding(0, dp(6), 0, 0);
+            t.addView(l);
+            t.setOnClickListener(v -> { tab = idx; fillRail(); fill(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = dp(10);
+            rail.addView(t, lp);
+        }
+    }
 
     private void fill() {
-        section("קליטה");
+        list.removeAllViews();
+        if (preview != null) { preview.setActive(false); preview = null; }
+        switch (tab) {
+            case 0: look(); break;
+            case 1: reception(); break;
+            case 2: sound(); break;
+            case 3: control(); break;
+            case 4: data(); break;
+            default: advanced();
+        }
+    }
+
+    // ---------------------------------------------------------------- tabs
+    private void look() {
+        boolean broadcast = Theme.BROADCAST.equals(T.id);
+        if (broadcast) {
+            // a live copy of the main screen, so each change shows at once
+            previewBox = new FrameLayout(a);
+            previewBox.setBackground(Glass.panel(a, 18));
+            previewBox.setPadding(dp(2), dp(2), dp(2), dp(2));
+            preview = new BroadcastView(a, ctl);
+            preview.setPreview(true);
+            previewBox.addView(preview, new FrameLayout.LayoutParams(-1, -1));
+            previewBox.setClipToOutline(true);
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, dp(250));
+            pl.bottomMargin = dp(14);
+            list.addView(previewBox, pl);
+            preview.render();
+            preview.setActive(true);
+        }
+        action("ערכת נושא", T.title, () -> { dlg.dismiss(); a.chooseTheme(); });
+        if (broadcast) {
+            swatches("צבע הדגשה", "המחוג, הכפתור שמתנגן, הלשונית הפעילה",
+                    new int[]{0xFF38E1FF, 0xFFFF9A3C, 0xFFA64BFF, 0xFF5BE39B, 0xFFFF5470, 0xFFF2F6FA},
+                    new String[]{"תכלת", "ענבר", "סגול", "ירוק", "אדום", "לבן"});
+            toggle("צבע לפי התחנה", "התחנה שמתנגנת צובעת את הזוהר בצבע שלה", store.stationColors,
+                    on -> { store.stationColors = on; changed(); });
+            choice("עוצמת הזוהר", "כמה אור יש מסביב לכפתורים ולמחוג", new String[]{"עדין", "רגיל", "חזק"},
+                    store.glowLevel, v -> { store.glowLevel = v; changed(); });
+            choice("תנועה", "האור שזז ברקע והמסגרת המשנה צבע", new String[]{"מלאה", "עדינה", "בלי תנועה"},
+                    store.motion, v -> { store.motion = v; changed(); if (preview != null) preview.setActive(true); });
+            toggle("כפתורי תחנות גדולים יותר", "קל יותר ללחוץ בנסיעה", store.bigButtons,
+                    on -> { store.bigButtons = on; changed(); });
+            toggle("תדר גדול יותר", "התדר במרכז המסך, עוד יותר גדול", store.bigFreq,
+                    on -> { store.bigFreq = on; changed(); });
+        } else {
+            String[] dn = {"אוטומטי לפי השעה", "יום", "לילה"};
+            action("יום / לילה", dn[store.dayNight], () -> {
+                store.dayNight = (store.dayNight + 1) % 3;
+                store.save();
+                dlg.dismiss();
+                a.rebuild();
+            });
+            toggle("אנימציות", "תנועה עדינה בכפתורים ובמעברים", store.animations, on -> { store.animations = on; store.save(); });
+            note("ההתאמה האישית המלאה (צבע, זוהר, תנועה, גדלים) שייכת לערכת \"שידור\".");
+        }
+    }
+
+    private void reception() {
         toggle("AF של הרדיו", "הרדיו עובר לבד לתדר אחר של אותה תחנה", core.afOn(), on -> ctl.setAfWanted(on));
         toggle("LOC: תחנות חזקות בלבד", "כבוי = הסריקה מוצאת גם תחנות חלשות", (core.statusFlags & 0x08) != 0,
                 on -> core.write(RadioCore.MSG_STATUS, 4, on ? 1 : 0));
         toggle("REG: גרסה אזורית", "להישאר בגרסה האזורית של התחנה", core.regOn(), on -> core.setReg(on));
         toggle("מעבר אוטומטי לתדר חזק יותר", "כשהקליטה אובדת, האפליקציה עוברת לתדר אחר של התחנה", store.autoFollow,
                 on -> { store.autoFollow = on; store.save(); });
+        note("שם לתדר בלי שם מגיע ממפת התדרים הארצית לפי האזור שלך, ומסומן \"כנראה\" עד שהתחנה עצמה מאשרת.");
+    }
 
-        section("תצוגה");
-        String[] dn = {"אוטומטי לפי השעה", "יום", "לילה"};
-        action("ערכת נושא", T.title, () -> { dlg.dismiss(); a.chooseTheme(); });
-        action("יום / לילה", dn[store.dayNight], () -> {
-            store.dayNight = (store.dayNight + 1) % 3;
-            store.save();
-            dlg.dismiss();
-            a.rebuild();
-        });
-        toggle("אנימציות", "תנועה עדינה בכפתורים ובמעברים", store.animations, on -> { store.animations = on; store.save(); });
+    private void sound() {
+        toggle("להנמיך את הרדיו כשהניווט מדבר", "כשאפליקציית ניווט משמיעה הנחיה, הרדיו יורד ואז חוזר", store.duckNav,
+                on -> { store.duckNav = on; changed(); NavDuck.get(a).apply(store); });
+        choice("כמה להנמיך", "עוצמת הרדיו בזמן ההנחיה, מתוך הרגילה", new String[]{"20%", "30%", "50%"},
+                store.duckPercent <= 20 ? 0 : store.duckPercent >= 50 ? 2 : 1,
+                v -> { store.duckPercent = v == 0 ? 20 : v == 2 ? 50 : 30; changed(); });
+        note("זה עובד דרך עוצמת המערכת. אם ברדיו שלך גם ההנחיה עצמה נחלשת, אפשר לכבות כאן ולהשתמש בהגדרת \"עירבוב ניווט\" של הרדיו.");
+    }
 
-        section("שליטה");
+    private void control() {
         toggle("מקשי ההגה עוברים בין הכפתורים", "הבא / הקודם = הכפתור הבא ברשימה", store.wheelControl,
                 on -> { store.wheelControl = on; store.save(); });
         action("מיפוי מקשי ההגה", "לבחור מה עושה כל מקש", () -> a.startActivity(new Intent(a, KeysActivity.class)));
@@ -99,78 +218,160 @@ final class SettingsScreen {
                 on -> { store.autoResume = on; store.save(); });
         toggle("\"חזור\" משאיר את הרדיו דולק", "כבוי = \"חזור\" מכבה את הרדיו, כמו ברדיו המקורי", store.backKeepsPlaying,
                 on -> { store.backKeepsPlaying = on; store.save(); });
-        toggle("צבע לפי התחנה", "בערכת \"שידור\": התחנה שמתנגנת צובעת את הזוהר בצבע שלה", store.stationColors,
-                on -> { store.stationColors = on; store.save(); });
+    }
 
-        section("נתונים");
+    private void data() {
         action("גיבוי עכשיו", "קובץ בתיקייה Download/TwRadio (גיבוי אוטומטי נעשה כל יום)", () -> a.doBackup());
         action("שחזור מגיבוי", "כל התחנות והרשימות יוחלפו בגיבוי", () -> { dlg.dismiss(); a.startRestore(); });
         action("מחיקת כל התחנות", "אפשר לבטל מיד אחרי", () -> { dlg.dismiss(); a.confirmDeleteAll(); });
+    }
 
-        section("מתקדם");
+    private void advanced() {
         action("אבחון הרדיו", "בדיקה של כל הפקודות מול הרדיו", () -> a.startActivity(new Intent(a, DiagActivity.class)));
         action("יומן תקשורת", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
         action("מדריך קצר", "איך משתמשים בכל דבר במסך", () -> a.showGuide());
         action("בדיקת גרסה חדשה", "גרסה " + versionName(), () -> a.checkUpdate());
     }
 
-    // ---------------- rows ----------------
-    interface OnToggle { void set(boolean on); }
-
-    private void section(String name) {
-        TextView t = text(name, 18, T.accent, true);
-        t.setPadding(dp(4), dp(24), dp(4), dp(8));
-        list.addView(t);
+    private void changed() {
+        store.save();
+        if (preview != null) { preview.render(); preview.invalidate(); }
     }
+
+    // ---------------------------------------------------------------- rows
+    interface OnToggle { void set(boolean on); }
+    interface OnChoice { void set(int v); }
 
     private LinearLayout row(String title, String line) {
         LinearLayout r = new LinearLayout(a);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setMinimumHeight(dp(80));
-        r.setPadding(dp(20), dp(10), dp(20), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(16));
-        bg.setColor(T.card);
-        r.setBackground(bg);
+        r.setPadding(dp(22), dp(12), dp(22), dp(12));
+        r.setBackground(Glass.button(a, 16, 0));
         LinearLayout txt = new LinearLayout(a);
         txt.setOrientation(LinearLayout.VERTICAL);
-        txt.addView(text(title, 21, T.text, true));
-        if (line != null && !line.isEmpty()) txt.addView(text(line, 16, T.dim, false));
+        txt.addView(Glass.text(a, title, 20, "semibold", Glass.INK));
+        if (line != null && !line.isEmpty()) {
+            TextView l = Glass.text(a, line, 15, "regular", Glass.DIM);
+            l.setPadding(0, dp(6), 0, 0);
+            txt.addView(l);
+        }
         r.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(10);
+        lp.bottomMargin = dp(12);
         list.addView(r, lp);
         return r;
     }
 
     private void toggle(String title, String line, boolean on, OnToggle cb) {
         LinearLayout r = row(title, line);
-        final Switch sw = new Switch(a);
-        sw.setChecked(on);
-        sw.setScaleX(1.4f);
-        sw.setScaleY(1.4f);
-        sw.setOnCheckedChangeListener((b, v) -> cb.set(v));
-        r.addView(sw, new LinearLayout.LayoutParams(dp(90), dp(56)));
-        r.setOnClickListener(v -> sw.toggle());
+        final Toggle sw = new Toggle(a, on, accent());
+        r.addView(sw, new LinearLayout.LayoutParams(dp(68), dp(38)));
+        r.setOnClickListener(v -> { sw.on = !sw.on; sw.invalidate(); cb.set(sw.on); });
     }
 
-    private void action(String title, String value, Runnable r) {
-        LinearLayout row = row(title, value);
-        TextView arrow = text("‹", 30, T.dim, false);
-        row.addView(arrow, new LinearLayout.LayoutParams(-2, -2));
-        row.setOnClickListener(v -> r.run());
+    private void action(String title, String value, Runnable run) {
+        LinearLayout r = row(title, value);
+        r.addView(Glass.text(a, "‹", 30, "light", Glass.DIM), new LinearLayout.LayoutParams(-2, -2));
+        r.setOnClickListener(v -> run.run());
+    }
+
+    private void choice(String title, String line, String[] options, int current, OnChoice cb) {
+        LinearLayout r = row(title, line);
+        LinearLayout seg = new LinearLayout(a);
+        seg.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView[] items = new TextView[options.length];
+        for (int i = 0; i < options.length; i++) {
+            final int idx = i;
+            TextView t = Glass.text(a, options[i], 17, i == current ? "semibold" : "regular", i == current ? Glass.INK : Glass.DIM);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(18), 0, dp(18), 0);
+            t.setBackground(Glass.chip(a, accent(), i == current));
+            t.setOnClickListener(v -> {
+                for (int k = 0; k < items.length; k++) {
+                    items[k].setBackground(Glass.chip(a, accent(), k == idx));
+                    items[k].setTextColor(k == idx ? Glass.INK : Glass.DIM);
+                    items[k].setTypeface(Glass.font(a, k == idx ? "semibold" : "regular"));
+                }
+                cb.set(idx);
+            });
+            items[i] = t;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(52));
+            if (i > 0) lp.setMarginStart(dp(8));
+            seg.addView(t, lp);
+        }
+        r.addView(seg, new LinearLayout.LayoutParams(-2, -2));
+    }
+
+    private void swatches(String title, String line, int[] colors, String[] names) {
+        LinearLayout r = row(title, line);
+        LinearLayout box = new LinearLayout(a);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        final View[] dots = new View[colors.length];
+        for (int i = 0; i < colors.length; i++) {
+            final int col = colors[i];
+            View d = new View(a);
+            d.setContentDescription(names[i]);
+            d.setBackground(swatch(col, (store.accentColor | 0xFF000000) == col));
+            d.setOnClickListener(v -> {
+                store.accentColor = col;
+                for (int k = 0; k < dots.length; k++) dots[k].setBackground(swatch(colors[k], colors[k] == col));
+                changed();
+            });
+            dots[i] = d;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            if (i > 0) lp.setMarginStart(dp(10));
+            box.addView(d, lp);
+        }
+        r.addView(box, new LinearLayout.LayoutParams(-2, -2));
+    }
+
+    private GradientDrawable swatch(int col, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(col);
+        g.setStroke(dp(on ? 4 : 1), on ? Glass.INK : 0x40FFFFFF);
+        return g;
+    }
+
+    private void note(String s) {
+        TextView t = Glass.text(a, s, 15, "regular", Glass.DIM);
+        t.setPadding(dp(8), dp(6), dp(8), dp(12));
+        t.setLineSpacing(dp(3), 1f);
+        list.addView(t, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private String versionName() {
         try { return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
     }
 
-    private TextView text(String s, float sp, int color, boolean bold) {
-        TextView t = new TextView(a);
-        t.setText(s);
-        t.setTextSize(sp);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        return t;
+    /** A glass switch: a capsule with a light knob; on = accent. */
+    static final class Toggle extends View {
+        boolean on;
+        private final int accent;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Toggle(Context c, boolean on, int accent) {
+            super(c);
+            this.on = on;
+            this.accent = accent;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), r = h / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(on ? (accent & 0x00FFFFFF) | 0x59000000 : 0x14FFFFFF);
+            c.drawRoundRect(0, 0, w, h, r, r, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1, h / 30f));
+            p.setColor(on ? accent : 0x40AFCDEB);
+            c.drawRoundRect(1, 1, w - 1, h - 1, r, r, p);
+            p.setStyle(Paint.Style.FILL);
+            float kx = on ? w - r : r;   // the canvas is left-to-right; "on" sits on the left in Hebrew
+            if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) kx = on ? r : w - r;
+            p.setColor(on ? 0xFFFFFFFF : 0xFFAAB6C4);
+            if (on) p.setShadowLayer(h / 4f, 0, 0, accent);
+            c.drawCircle(kx, r, r - h * 0.14f, p);
+            p.clearShadowLayer();
+        }
     }
 }

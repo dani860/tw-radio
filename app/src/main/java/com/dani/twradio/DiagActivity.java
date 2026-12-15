@@ -40,7 +40,7 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackgroundColor(BG);
+        root.setBackground(Glass.screenBackground(null));
         root.setPadding(dp(18), dp(12), dp(18), dp(12));
 
         LinearLayout top = new LinearLayout(this);
@@ -70,6 +70,7 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         setContentView(root);
+        Glass.restyle(root);
         render();
     }
 
@@ -137,7 +138,7 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
         } catch (Exception e) {
             msg = "שמירת היומן נכשלה: " + e;
         }
-        new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("אישור", null).show();
+        new Glass.Builder(this).setMessage(msg).setPositiveButton("אישור", null).show();
     }
 
     private static String label(Diagnostics.State s) {

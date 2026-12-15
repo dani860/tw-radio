@@ -77,8 +77,89 @@ public final class Seed {
         return p == null ? 0 : p;
     }
 
-    /** A likely name for this frequency, or null. */
+    /** A likely name for this frequency, or null: by the region we are in, else the national list. */
     public static String guess(int raw) {
+        LocationTracker lt = LocationTracker.get();
+        if (lt.valid()) {
+            String g = guessAt(raw, lt.lat, lt.lon);
+            if (g != null) return g;
+            Region r = regionAt(lt.lat, lt.lon);
+            if (r != null && r.taken(raw)) return null;   // in this region it is someone else's; unknown here
+        }
         return NAMES.get(Store.snap(raw));
+    }
+
+    // ------------------------------------------------------------------
+    // National map: which station is on which frequency in each region (public reception
+    // tables, 2026-12: English Wikipedia "List of radio stations in Israel", Hebrew Wikipedia /
+    // Hamichlol station pages, plus frequencies this unit has heard with a confirming code).
+    // A region is a centre and a radius; the smallest region that holds us wins. The result is
+    // only a guess ("כנראה"): the station's own code confirms or overrules it.
+
+    static final class Region {
+        final String name;
+        final double lat, lon, km;
+        final Map<Integer, String> freqs = new HashMap<>();
+        Region(String name, double lat, double lon, double km) { this.name = name; this.lat = lat; this.lon = lon; this.km = km; }
+        Region add(String station, double... mhz) {
+            for (double m : mhz) freqs.put((int) Math.round(m * 100), station);
+            return this;
+        }
+        boolean taken(int raw) { return freqs.containsKey(Store.snap(raw)); }
+    }
+
+    static final java.util.List<Region> REGIONS = new java.util.ArrayList<>();
+
+    static {
+        REGIONS.add(new Region("ירושלים", 31.78, 35.21, 30)
+                .add("כאן 88", 87.6, 88.0).add("כאן רק\"ע", 88.2).add("גלי ישראל", 89.3, 94.0, 94.8, 106.5)
+                .add("כאן קול המוזיקה", 91.3).add("קול ברמה", 92.1, 105.7).add("קול חי", 92.8, 93.0)
+                .add("כאן ב", 95.0, 95.2, 95.5).add("כאן גימל", 97.5, 97.8).add("כאן מורשת", 98.4)
+                .add("רדיו ירושלים", 101.0).add("כאן תרבות", 104.9, 105.1, 105.3).add("גלי צה\"ל", 104.0)
+                .add("גלגלצ", 91.8).add("eco99fm", 99.0));
+        REGIONS.add(new Region("מרכז", 32.08, 34.80, 38)
+                .add("כאן 88", 88.0).add("כאן רק\"ע", 88.2, 101.3).add("כאן גימל", 89.7, 97.8).add("רדיו 90", 90.0)
+                .add("רדיו לב המדינה", 91.0).add("קול ברמה", 92.1).add("גלגלצ", 91.8).add("קול חי", 92.8, 93.0)
+                .add("כאן קול המוזיקה", 94.4).add("כאן ב", 95.0, 95.5).add("כאן מורשת", 97.2, 100.7)
+                .add("eco99fm", 99.0).add("103FM", 103.0).add("כאן תרבות", 104.8).add("גלי ישראל", 89.3, 94.0, 106.5)
+                .add("רדיוס", 100.0).add("רדיו תל אביב", 102.0).add("גלי צה\"ל", 104.0, 96.6));
+        REGIONS.add(new Region("חיפה", 32.80, 35.00, 28)
+                .add("כאן 88", 88.0).add("כאן רק\"ע", 88.5, 93.7).add("כאן ב", 89.5, 95.5, 103.7)
+                .add("רדיו קול רגע", 96.0).add("כאן קול המוזיקה", 100.2).add("כאן גימל", 105.5)
+                .add("רדיו חיפה", 107.5).add("גלי צה\"ל", 102.3));
+        REGIONS.add(new Region("צפת", 32.96, 35.50, 14)
+                .add("כאן 88", 87.6).add("כאן גימל", 88.1).add("כאן ב", 92.0).add("כאן קול המוזיקה", 98.5)
+                .add("גלי צה\"ל", 96.6));
+        REGIONS.add(new Region("צפון והגליל העליון", 33.00, 35.55, 35)
+                .add("כאן רק\"ע", 94.4).add("כאן קול המוזיקה", 95.7).add("כאן גימל", 97.7).add("כאן ב", 100.5)
+                .add("רדיו צפון", 104.5).add("גלי צה\"ל", 104.0));
+        REGIONS.add(new Region("באר שבע", 31.25, 34.79, 35)
+                .add("כאן 88", 88.5).add("כאן קול המוזיקה", 90.2).add("גלגלצ", 93.5)
+                .add("רדיו דרום", 95.8, 97.0, 101.5).add("כאן ב", 103.3).add("גלי צה\"ל", 102.3, 104.0)
+                .add("כאן גימל", 106.9).add("כאן רק\"ע", 107.3).add("קול ברמה", 104.3));
+        REGIONS.add(new Region("אילת", 29.56, 34.95, 25)
+                .add("רדיו אילת", 102.0).add("גלי צה\"ל", 104.0));
+    }
+
+    /** The smallest region that holds this point, or null. */
+    static Region regionAt(double lat, double lon) {
+        Region best = null;
+        for (Region r : REGIONS) {
+            double d = km(lat, lon, r.lat, r.lon);
+            if (d <= r.km && (best == null || r.km < best.km)) best = r;
+        }
+        return best;
+    }
+
+    /** The station on this frequency in the region of this point, or null. */
+    static String guessAt(int raw, double lat, double lon) {
+        Region r = regionAt(lat, lon);
+        return r == null ? null : r.freqs.get(Store.snap(raw));
+    }
+
+    static double km(double lat1, double lon1, double lat2, double lon2) {
+        double dy = (lat2 - lat1) * 111.2;
+        double dx = (lon2 - lon1) * 111.2 * Math.cos(Math.toRadians((lat1 + lat2) / 2));
+        return Math.sqrt(dx * dx + dy * dy);
     }
 }

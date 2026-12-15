@@ -84,6 +84,9 @@ public final class LocationTracker implements LocationListener {
         return r;
     }
 
+    /** Last position (degrees), valid while {@link #valid()}. */
+    public double lat, lon;
+
     /** Metres per second from the last fix, -1 when unknown. */
     public float speed = -1;
 
@@ -110,6 +113,8 @@ public final class LocationTracker implements LocationListener {
         boolean moved = y != cy || x != cx || !valid();
         cy = y;
         cx = x;
+        lat = l.getLatitude();
+        lon = l.getLongitude();
         fixTime = System.currentTimeMillis();
         speed = l.hasSpeed() ? l.getSpeed() : -1;
         status = String.format(Locale.US, "משבצת %d:%d", y, x);

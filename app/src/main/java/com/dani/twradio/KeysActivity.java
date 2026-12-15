@@ -38,7 +38,7 @@ public class KeysActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackgroundColor(BG);
+        root.setBackground(Glass.screenBackground(ctl.store));
         root.setPadding(dp(18), dp(12), dp(18), dp(12));
 
         LinearLayout top = new LinearLayout(this);
@@ -46,7 +46,7 @@ public class KeysActivity extends Activity {
         top.addView(text("מקשי ההגה", 24, Color.WHITE, true), new LinearLayout.LayoutParams(0, -2, 1f));
         top.addView(pill("לחץ כאן ואז על מקש בהגה", () -> { listening = true; render(); }));
         top.addView(space());
-        top.addView(pill("ברירת מחדל", () -> new AlertDialog.Builder(this)
+        top.addView(pill("ברירת מחדל", () -> new Glass.Builder(this)
                 .setMessage("להחזיר את כל המקשים להגדרה הרגילה?")
                 .setPositiveButton("כן", (d, w) -> { ctl.store.keyMap.clear(); ctl.store.save(); render(); })
                 .setNegativeButton("ביטול", null).show()));
@@ -65,6 +65,7 @@ public class KeysActivity extends Activity {
         sv.addView(list);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
+        Glass.restyle(root);
     }
 
     @Override
@@ -93,7 +94,7 @@ public class KeysActivity extends Activity {
     private void choose(final int code) {
         String[] labels = new String[Controller.ACTIONS.length];
         for (int i = 0; i < labels.length; i++) labels[i] = Controller.ACTIONS[i][1];
-        new AlertDialog.Builder(this)
+        new Glass.Builder(this)
                 .setTitle("מה יעשה מקש " + code + "?")
                 .setItems(labels, (d, w) -> {
                     ctl.store.keyMap.put(code, Controller.ACTIONS[w][0]);
@@ -138,6 +139,7 @@ public class KeysActivity extends Activity {
             lp.setMargins(0, 0, 0, dp(8));
             list.addView(row, lp);
         }
+        Glass.restyle(list);
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }

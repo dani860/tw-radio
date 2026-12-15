@@ -200,6 +200,15 @@ public final class Store {
     public boolean backKeepsPlaying = false;
     /** Theme "שידור": the playing station's colour tints the screen. */
     public boolean stationColors = true;
+    /** Theme "שידור", personal look: accent, glow 0–2, motion 0 full / 1 gentle / 2 still, bigger buttons, bigger frequency. */
+    public int accentColor = 0xFF38E1FF;
+    public int glowLevel = 1;
+    public int motion = 0;
+    public boolean bigButtons = false;
+    public boolean bigFreq = false;
+    /** Lower the radio while navigation speaks (best effort; percent of the normal volume). */
+    public boolean duckNav = false;
+    public int duckPercent = 30;
     /** ~10 km areas already scanned, and areas where a scan was already offered. */
     public final java.util.Set<String> scannedAreas = new java.util.LinkedHashSet<>();
     public final java.util.Set<String> offeredAreas = new java.util.LinkedHashSet<>();
@@ -685,6 +694,13 @@ public final class Store {
         root.put("afw", afWanted);
         root.put("backKeeps", backKeepsPlaying);
         root.put("stationColors", stationColors);
+        root.put("accentColor", accentColor);
+        root.put("glowLevel", glowLevel);
+        root.put("motion", motion);
+        root.put("bigButtons", bigButtons);
+        root.put("bigFreq", bigFreq);
+        root.put("duckNav", duckNav);
+        root.put("duckPercent", duckPercent);
         root.put("scannedAreas", new JSONArray(scannedAreas));
         root.put("offeredAreas", new JSONArray(offeredAreas));
         root.put("wheel", wheelControl);
@@ -725,6 +741,13 @@ public final class Store {
         afWanted = tmp.afWanted;
         backKeepsPlaying = tmp.backKeepsPlaying;
         stationColors = tmp.stationColors;
+        accentColor = tmp.accentColor;
+        glowLevel = tmp.glowLevel;
+        motion = tmp.motion;
+        bigButtons = tmp.bigButtons;
+        bigFreq = tmp.bigFreq;
+        duckNav = tmp.duckNav;
+        duckPercent = tmp.duckPercent;
         scannedAreas.clear();
         scannedAreas.addAll(tmp.scannedAreas);
         offeredAreas.clear();
@@ -811,6 +834,13 @@ public final class Store {
         afWanted = root.optBoolean("afw", false);
         backKeepsPlaying = root.optBoolean("backKeeps", false);
         stationColors = root.optBoolean("stationColors", true);
+        accentColor = root.optInt("accentColor", 0xFF38E1FF);
+        glowLevel = root.optInt("glowLevel", 1);
+        motion = root.optInt("motion", 0);
+        bigButtons = root.optBoolean("bigButtons", false);
+        bigFreq = root.optBoolean("bigFreq", false);
+        duckNav = root.optBoolean("duckNav", false);
+        duckPercent = root.optInt("duckPercent", 30);
         JSONArray scA = root.optJSONArray("scannedAreas");
         if (scA != null) for (int i = 0; i < scA.length(); i++) scannedAreas.add(scA.optString(i));
         JSONArray ofA = root.optJSONArray("offeredAreas");

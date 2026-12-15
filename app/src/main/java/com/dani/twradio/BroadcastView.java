@@ -40,8 +40,13 @@ final class BroadcastView extends View {
     private static final int CYAN = 0xFF38E1FF, AMBER = 0xFFFF9A3C, VIOLET = 0xFFA64BFF, RED = 0xFFE0365A;
 
     // preset row geometry (design units)
-    private static final float BW = 190, BH = 86, GAP = 12, BTOP = 556;
-    private static final float SC = BW / 310f;
+    private static final float GAP = 12;
+    private float BW = 190, BH = 86, BTOP = 556;
+    private float SC = 190 / 310f;
+    /** Personal look, read every frame: accent, glow strength, motion. */
+    private int acc = CYAN;
+    private float gmul = 1f;
+    private boolean preview;
     // scale
     private static final float SC_TOP = 384, SC_BOT = 496, PX_PER_RAW = 0.4f;
     /** Width of the screen in design units: 1256 at 16:9, more on wider screens. */
@@ -139,7 +144,7 @@ final class BroadcastView extends View {
         @Override public void run() {
             if (!active) return;
             invalidate();
-            postDelayed(this, 33);
+            if (store.motion < 2) postDelayed(this, store.motion == 1 ? 66 : 33);
         }
     };
 
@@ -178,7 +183,7 @@ final class BroadcastView extends View {
     }
 
     private float currentScale(long now) {
-        float k = Math.min(1f, (now - scaleAt) / 640f);
+        float k = store.motion == 2 ? 1f : Math.min(1f, (now - scaleAt) / 640f);
         return scaleFrom + (scaleTo - scaleFrom) * ease.getInterpolation(k);
     }
 
@@ -190,13 +195,17 @@ final class BroadcastView extends View {
     // ------------------------------------------------------------ drawing
     @Override protected void onDraw(Canvas c) {
         long now = SystemClock.uptimeMillis();
-        float t = (now - t0) / 1000f;
+        float t = (now - t0) / 1000f * (store.motion == 1 ? 0.5f : store.motion == 2 ? 0f : 1f);
         float s = Math.min(getWidth() / DW, getHeight() / DH);
         W = getWidth() / s;                       // fill the whole width
         float hDesign = getHeight() / s;          // and the whole height
         float ox = 0, oy = (hDesign - DH) / 2f * s;
         SC_L = 239; SC_R = W - 239;
-        gapX = Math.max(GAP, (W - 2 * 28 - 6 * BW) / 5f);
+        acc = store.accentColor | 0xFF000000;
+        gmul = store.glowLevel == 0 ? 0.55f : store.glowLevel == 2 ? 1.5f : 1f;
+        if (store.bigButtons) { BW = 200; BH = 91; BTOP = 548; } else { BW = 190; BH = 86; BTOP = 556; }
+        SC = BW / 310f;
+        gapX = Math.max(store.bigButtons ? 8 : GAP, (W - 2 * 28 - 6 * BW) / 5f);
         BX0 = (W - (6 * BW + 5 * gapX)) / 2f;
         c.drawColor(0xFF090D14);
         if (oy > 0) {   // taller than 16:9: the background goes on above and below
@@ -215,8 +224,7 @@ final class BroadcastView extends View {
         m.invert(inv);
 
         Store.Station cur = ctl.currentStation();
-        int hue = cur != null && store.stationColors ? cur.colorValue() | 0xFF000000 : CYAN;
-        if (!store.stationColors || cur == null) hue = CYAN;
+        int hue = cur != null && store.stationColors ? cur.colorValue() | 0xFF000000 : acc;
 
         hits.clear();
         drawBackground(c, t, hue);
@@ -248,7 +256,7 @@ final class BroadcastView extends View {
         c.save();
         c.scale(W / DW, 1);
         streakPath(-20, 330 + sh, 260, 250, 520, 300, 700, 250 + sh, 1100, 150, 1290, 200);
-        p.setShader(new LinearGradient(0, 0, DW, 0, new int[]{0, alpha(AMBER, 0.55f), alpha(CYAN, 0.35f), 0},
+        p.setShader(new LinearGradient(0, 0, DW, 0, new int[]{0, alpha(AMBER, 0.55f), alpha(acc, 0.35f), 0},
                 new float[]{0f, 0.35f, 0.6f, 1f}, Shader.TileMode.CLAMP));
         p.setStrokeWidth(1.6f);
         c.drawPath(streak, p);
@@ -275,6 +283,7 @@ final class BroadcastView extends View {
     }
 
     private void glow(Canvas c, float cx, float cy, float rx, float ry, int color) {
+        color = alpha(color, Math.min(1f, Color.alpha(color) / 255f * gmul));
         p.setShader(new RadialGradient(0, 0, 1, new int[]{color, alpha(color, 0.45f * Color.alpha(color) / 255f), 0},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         c.save();
@@ -304,8 +313,8 @@ final class BroadcastView extends View {
             float w = tp.measureText(name);
             text(c, name, x, 37, 18, on ? fSemi : fReg, on ? Color.WHITE : 0x99D6E2F0, Paint.Align.RIGHT);
             if (on) {
-                p.setColor(CYAN);
-                p.setShadowLayer(8, 0, 0, CYAN);
+                p.setColor(acc);
+                p.setShadowLayer(8, 0, 0, acc);
                 c.drawCircle(x - w - 10, 31, 3, p);
                 p.clearShadowLayer();
             }
@@ -380,26 +389,26 @@ final class BroadcastView extends View {
         boolean fm = raw <= 0 || RadioCore.isFmRaw(raw);
         String to = raw > 0 ? RadioCore.formatFreq(raw) : "---";
         String from = fromFreq > 0 ? RadioCore.formatFreq(fromFreq) : to;
-        float k = Math.min(1f, (now - freqAt) / 560f);
+        float k = store.motion == 2 ? 1f : Math.min(1f, (now - freqAt) / 560f);
         float e = ease.getInterpolation(k);
 
-        float size = 146;
+        float size = store.bigFreq ? 172 : 146;
         tp.setTypeface(fThin);
         tp.setTextSize(size);
         tp.setLetterSpacing(-0.02f);
         float digitW = tp.measureText("0");
         float dotW = tp.measureText(".");
         float width = widthOf(to, digitW, dotW);
-        float gap = 26, antW = 108, antH = 111;
+        float gap = 26, antW = 108 * size / 146f, antH = 111 * size / 146f;
         float total = antW + gap + width;
         float x0 = (W - total) / 2f;
-        float top = 150, base = top + 140 * 0.86f;
+        float top = store.bigFreq ? 132 : 150, box = size * 0.96f, base = top + box * 0.86f;
 
         if (antenna != null) {
             p.reset();
             p.setFilterBitmap(true);
             p.setAntiAlias(true);
-            r.set(x0, top + 140 / 2f - antH / 2f, x0 + antW, top + 140 / 2f + antH / 2f);
+            r.set(x0, top + box / 2f - antH / 2f, x0 + antW, top + box / 2f + antH / 2f);
             c.drawBitmap(antenna, null, r, p);
         }
         // digits, right-aligned to the slot of the new value; rolling per changed digit
@@ -412,14 +421,14 @@ final class BroadcastView extends View {
             char nc = b1.charAt(i), oc = i < a1.length() ? a1.charAt(i) : ' ';
             float w = nc == '.' ? dotW : digitW;
             c.save();
-            c.clipRect(x - 2, top - 6, x + w + 2, top + 150);
+            c.clipRect(x - 2, top - 6, x + w + 2, top + box + 10);
             if (k >= 1f || nc == oc || nc == '.') {
                 c.drawText(String.valueOf(nc), x, base, tp);
             } else {
-                float shift = 150 * e;
+                float shift = (box + 10) * e;
                 boolean up = shownFreq >= fromFreq;
                 if (oc != ' ') c.drawText(String.valueOf(oc), x, base + (up ? -shift : shift), tp);
-                c.drawText(String.valueOf(nc), x, base + (up ? 150 - shift : shift - 150), tp);
+                c.drawText(String.valueOf(nc), x, base + (up ? (box + 10) - shift : shift - (box + 10)), tp);
             }
             c.restore();
             x += w;
@@ -427,7 +436,7 @@ final class BroadcastView extends View {
         tp.clearShadowLayer();
         tp.setLetterSpacing(0);
         if (!fm) text(c, "kHz", x + 10, base, 26, fReg, 0xC7D8E4F2, Paint.Align.LEFT);
-        hits.add(new Hit(new RectF(x0, top, x0 + total, top + 150), a::askFrequency, null));
+        if (!preview) hits.add(new Hit(new RectF(x0, top, x0 + total, top + box), a::askFrequency, null));
     }
 
     private static float widthOf(String s, float dw, float dot) {
@@ -475,7 +484,30 @@ final class BroadcastView extends View {
         } else if (ctl.newAreaOffer != null && !ctl.scanning) {
             pill(c, ny, "אזור חדש · לסרוק?", a::confirmScan, ctl::dismissNewArea);
         } else if (ctl.offerJoin()) {
-            pill(c, ny, "אין שם · איזו תחנה?", a::joinUnnamed, ctl::dismissJoin);
+            String g = Seed.guess(shownFreq);
+            pill(c, ny, g != null ? "כנראה " + g + " · לחבר?" : "אין שם · איזו תחנה?", a::joinUnnamed, ctl::dismissJoin);
+        } else if (nm.isEmpty() && shownFreq > 0 && Seed.guess(shownFreq) != null) {
+            // from the national map, by region: shown as a guess until the station's own code confirms it
+            String g = Seed.guess(shownFreq);
+            tp.setTypeface(fSemi);
+            tp.setTextSize(26);
+            float gw = tp.measureText(g);
+            tp.setTypeface(fReg);
+            tp.setTextSize(17);
+            float kw = tp.measureText("כנראה");
+            float right = (W + gw + kw + 12) / 2f;
+            text(c, "כנראה", right, ny + 8, 17, fReg, 0x99CDDAE8, Paint.Align.RIGHT);
+            text(c, g, right - kw - 12, ny + 9, 26, fSemi, 0xCCFFFFFF, Paint.Align.RIGHT);
+            p.reset();
+            p.setAntiAlias(true);
+            p.setColor(alpha(acc, 0.6f));
+            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6, 5}, 0));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            c.drawLine(right - kw - 12 - gw, ny + 16, right - kw - 12, ny + 16, p);
+            p.setPathEffect(null);
+            p.setStyle(Paint.Style.FILL);
+            hits.add(new Hit(new RectF(right - kw - gw - 24, ny - 22, right + 10, ny + 22), a::joinUnnamed, null));
         } else if (!nm.isEmpty()) {
             tp.setTypeface(fBold);
             tp.setTextSize(26);
@@ -611,12 +643,11 @@ final class BroadcastView extends View {
             final Store.Station st = id == null ? null : store.stations.get(id);
             boolean playing = st != null && cur != null && st.id.equals(cur.id);
             if (playing != onNow[i]) { onNow[i] = playing; onAt[i] = now; }
-            float k = Math.min(1f, (now - onAt[i]) / 400f);
+            float k = store.motion == 2 ? 1f : Math.min(1f, (now - onAt[i]) / 400f);
             onAlpha[i] = onNow[i] ? k : 1 - k;
             if (onAt[i] == 0) onAlpha[i] = onNow[i] ? 1 : 0;
             float on = onAlpha[i];
-            int h = st != null && store.stationColors ? (st.colorValue() | 0xFF000000) : CYAN;
-            if (!store.stationColors) h = CYAN;
+            int h = st != null && store.stationColors ? (st.colorValue() | 0xFF000000) : acc;
 
             // light under the button
             glow(c, x + BW / 2, BTOP + BH + 6, BW / 2 - 14, 10, alpha(on > 0.01f ? AMBER : h, 0.18f + 0.6f * on));
@@ -699,7 +730,7 @@ final class BroadcastView extends View {
             for (int pg = 0; pg < n; pg++) {
                 p.reset();
                 p.setAntiAlias(true);
-                p.setColor(pg == page ? CYAN : 0x4DD6E2F0);
+                p.setColor(pg == page ? acc : 0x4DD6E2F0);
                 float dw = pg == page ? 16 : 6;
                 c.drawRoundRect(x - dw, 676, x, 680, 2, 2, p);
                 x -= 14 + (pg == page ? 10 : 0);
@@ -708,7 +739,11 @@ final class BroadcastView extends View {
     }
 
     // ------------------------------------------------------------ touch
+    /** A live, untouchable copy for the settings' preview. */
+    void setPreview(boolean on) { preview = on; }
+
     @Override public boolean onTouchEvent(MotionEvent ev) {
+        if (preview) return false;
         float[] pt = {ev.getX(), ev.getY()};
         inv.mapPoints(pt);
         float x = pt[0], y = pt[1];
