@@ -1,0 +1,246 @@
+package com.dani.twradio;
+
+import android.app.Dialog;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.GridView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * "כל התחנות" as a full screen in the glass line: search at the top, two columns of
+ * station cards. A card shows the station's colour, name and every frequency it has,
+ * each with a little reception meter; the one playing glows. Tap a card: it plays and
+ * the screen stays. "⋮": rename, frequencies, join, delete (the existing station menu).
+ */
+final class DirectoryScreen {
+    private final MainActivity a;
+    private final Controller ctl;
+    private final Store store;
+    private Dialog dlg;
+    private final List<Store.Station> shown = new ArrayList<>();
+    private BaseAdapter adapter;
+    private String query = "";
+    private boolean byFreq;
+    private TextView title, sortChip;
+
+    DirectoryScreen(MainActivity a, Controller ctl, boolean byFreq) {
+        this.a = a;
+        this.ctl = ctl;
+        this.store = ctl.store;
+        this.byFreq = byFreq;
+    }
+
+    private int dp(float v) { return Glass.dp(a, v); }
+
+    void show() {
+        dlg = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setBackground(Glass.screenBackground(store));
+        root.setPadding(dp(28), dp(8), dp(28), dp(20));
+
+        LinearLayout head = new LinearLayout(a);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        title = Glass.text(a, "כל התחנות", 28, "semibold", Glass.INK);
+        head.addView(title, new LinearLayout.LayoutParams(-2, -2));
+
+        EditText search = new EditText(a);
+        search.setHint("חיפוש לפי שם או תדר");
+        search.setSingleLine(true);
+        search.setTextSize(19);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, dp(56), 1f);
+        sl.setMarginStart(dp(28));
+        sl.setMarginEnd(dp(14));
+        head.addView(search, sl);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) { }
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) { query = s.toString().trim(); refill(); }
+        });
+
+        sortChip = capsule("", v -> { byFreq = !byFreq; refill(); });
+        head.addView(sortChip, new LinearLayout.LayoutParams(-2, dp(56)));
+        TextView close = capsule("סגור", v -> dlg.dismiss());
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(56));
+        cl.setMarginStart(dp(10));
+        head.addView(close, cl);
+        root.addView(head, new LinearLayout.LayoutParams(-1, dp(84)));
+
+        View line = new View(a);
+        line.setBackgroundColor(0x26AFCDEB);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        ll.bottomMargin = dp(16);
+        root.addView(line, ll);
+
+        GridView grid = new GridView(a);
+        grid.setNumColumns(2);
+        grid.setHorizontalSpacing(dp(14));
+        grid.setVerticalSpacing(dp(14));
+        grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        grid.setVerticalScrollBarEnabled(false);
+        adapter = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int i) { return shown.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View cv, ViewGroup parent) { return card(shown.get(i)); }
+        };
+        grid.setAdapter(adapter);
+        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        Glass.restyle(search);
+        refill();
+        dlg.setContentView(root);
+        dlg.setOnDismissListener(d -> a.render());
+        dlg.show();
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+        }
+    }
+
+    private TextView capsule(String s, View.OnClickListener l) {
+        TextView t = Glass.text(a, s, 18, "medium", Glass.INK);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(24), 0, dp(24), 0);
+        t.setBackground(Glass.button(a, 14, 0));
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private void refill() {
+        shown.clear();
+        List<Store.Station> all = store.sortedStations();
+        if (byFreq) Collections.sort(all, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
+        String q = query.toLowerCase(Locale.ROOT);
+        for (Store.Station st : all) {
+            if (q.isEmpty()) { shown.add(st); continue; }
+            boolean hit = st.label().toLowerCase(Locale.ROOT).contains(q);
+            for (Store.Freq f : st.freqs) if (RadioCore.formatFreq(f.raw).startsWith(q)) hit = true;
+            if (hit) shown.add(st);
+        }
+        title.setText("כל התחנות · " + all.size());
+        sortChip.setText(byFreq ? "לפי תדר" : "לפי שם");
+        adapter.notifyDataSetChanged();
+    }
+
+    private View card(final Store.Station st) {
+        Store.Station cur = ctl.currentStation();
+        boolean playing = cur != null && cur.id.equals(st.id);
+        int acc = Glass.accent(store);
+
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(14), dp(12), dp(14));
+        c.setMinimumHeight(dp(112));
+        Glass.Panel bg = new Glass.Panel(dp(16), Math.max(1, dp(1)));
+        if (playing) bg.glow = acc;
+        c.setBackground(bg);
+
+        LinearLayout top = new LinearLayout(a);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(a);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(st.colorValue() | 0xFF000000);
+        dot.setBackground(g);
+        top.addView(dot, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        TextView name = Glass.text(a, st.label(), 21, "semibold", playing ? acc : Glass.INK);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
+        nl.setMarginStart(dp(12));
+        top.addView(name, nl);
+        if (playing) {
+            TextView on = Glass.text(a, "מתנגן", 14, "medium", acc);
+            on.setPadding(dp(10), dp(4), dp(10), dp(4));
+            on.setBackground(Glass.chip(a, acc, true));
+            top.addView(on, new LinearLayout.LayoutParams(-2, -2));
+        }
+        TextView more = Glass.text(a, "⋮", 26, "regular", Glass.DIM);
+        more.setGravity(Gravity.CENTER);
+        more.setContentDescription("עוד פעולות");
+        more.setOnClickListener(v -> a.stationMenu(st, () -> {
+            if (!store.stations.containsKey(st.id)) shown.remove(st);
+            adapter.notifyDataSetChanged();
+        }));
+        top.addView(more, new LinearLayout.LayoutParams(dp(52), dp(44)));
+        c.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
+        // every frequency, with its little meter; the playing one lit
+        LinearLayout freqs = new LinearLayout(a);
+        freqs.setGravity(Gravity.CENTER_VERTICAL);
+        int n = 0;
+        for (Store.Freq f : st.freqs) {
+            if (n++ >= 4) break;
+            boolean now = playing && f.raw == ctl.core.freq;
+            freqs.addView(freqChip(f, now, acc), chipLp(n > 1));
+        }
+        if (st.freqs.size() > 4) {
+            TextView more2 = Glass.text(a, "+" + (st.freqs.size() - 4), 15, "regular", Glass.DIM);
+            freqs.addView(more2, chipLp(true));
+        }
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
+        fl.topMargin = dp(12);
+        c.addView(freqs, fl);
+
+        c.setOnClickListener(v -> { ctl.play(st); c.postDelayed(adapter::notifyDataSetChanged, 1200); });
+        c.setOnLongClickListener(v -> { a.stationMenu(st, adapter::notifyDataSetChanged); return true; });
+        c.setContentDescription(st.label());
+        return c;
+    }
+
+    private LinearLayout.LayoutParams chipLp(boolean gap) {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, dp(36));
+        if (gap) l.setMarginStart(dp(8));
+        return l;
+    }
+
+    private View freqChip(Store.Freq f, boolean on, int acc) {
+        LinearLayout ch = new LinearLayout(a);
+        ch.setGravity(Gravity.CENTER_VERTICAL);
+        ch.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        ch.setPadding(dp(12), 0, dp(12), 0);
+        ch.setBackground(Glass.chip(a, acc, on));
+        TextView t = Glass.text(a, RadioCore.formatFreq(f.raw), 16, on ? "semibold" : "regular", on ? Glass.INK : 0xFFD6E2F0);
+        ch.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        Meter m = new Meter(a, Store.bars(f), on ? acc : 0xB3E4EDF6);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(22), dp(14));
+        ml.leftMargin = dp(8);
+        ch.addView(m, ml);
+        return ch;
+    }
+
+    /** Five tiny bars, as many lit as the frequency earns here. */
+    static final class Meter extends View {
+        private final int bars, color;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Meter(android.content.Context c, int bars, int color) { super(c); this.bars = bars; this.color = color; }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), bw = w / 5f;
+            for (int i = 0; i < 5; i++) {
+                p.setColor(i < bars ? color : 0x29FFFFFF);
+                float bh = h * (0.35f + 0.13f * i);
+                c.drawRoundRect(i * bw + 1, h - bh, (i + 1) * bw - 1, h, 1.5f, 1.5f, p);
+            }
+        }
+    }
+}

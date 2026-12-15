@@ -389,61 +389,14 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private boolean sortByFreq = false;
 
     void showDirectory() {
-        final List<Store.Station> all = store.sortedStations();
-        if (sortByFreq) java.util.Collections.sort(all, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
-        if (all.isEmpty()) {
+        if (store.stations.isEmpty()) {
             toastDialog("עדיין אין תחנות. הפעל \"סריקה חכמה\" או האזן לתחנות כדי שיתווספו אוטומטית.");
             return;
         }
-        // Tap a row: it plays, the window stays open. "⋮" at the row's end: everything else.
-        final android.widget.ListView lv = new android.widget.ListView(this);
-        final float dp = getResources().getDisplayMetrics().density;
-        final android.widget.BaseAdapter ad = new android.widget.BaseAdapter() {
-            @Override public int getCount() { return all.size(); }
-            @Override public Object getItem(int i) { return all.get(i); }
-            @Override public long getItemId(int i) { return i; }
-            @Override public View getView(int i, View cv, ViewGroup parent) {
-                final Store.Station st = all.get(i);
-                LinearLayout row = new LinearLayout(MainActivity.this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setMinimumHeight((int) (64 * dp));
-                TextView t = new TextView(MainActivity.this);
-                t.setText(describe(java.util.Collections.singletonList(st))[0]);
-                t.setTextSize(19);
-                t.setPadding((int) (20 * dp), (int) (8 * dp), (int) (8 * dp), (int) (8 * dp));
-                Store.Station cur = ctl.currentStation();
-                boolean playing = cur != null && cur.id.equals(st.id);
-                t.setTextColor(playing ? 0xFF35E0FF : 0xFFEEEEEE);
-                t.setTypeface(null, playing ? Typeface.BOLD : Typeface.NORMAL);
-                row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-                TextView more = new TextView(MainActivity.this);
-                more.setText("⋮");
-                more.setTextSize(28);
-                more.setTextColor(0xFFCCCCCC);
-                more.setGravity(Gravity.CENTER);
-                more.setOnClickListener(v -> stationMenu(st, () -> {
-                    if (!store.stations.containsKey(st.id)) all.remove(st);
-                    notifyDataSetChanged();
-                }));
-                row.addView(more, new LinearLayout.LayoutParams((int) (72 * dp), (int) (64 * dp)));
-                return row;
-            }
-        };
-        lv.setAdapter(ad);
-        lv.setOnItemClickListener((p, v, i, id) -> {
-            ctl.play(all.get(i));
-            lv.postDelayed(ad::notifyDataSetChanged, 1500);
-        });
-        new Glass.Builder(this)
-                .setTitle("כל התחנות (" + all.size() + ")")
-                .setView(lv)
-                .setNeutralButton(sortByFreq ? "מיון לפי שם" : "מיון לפי תדר", (d, w) -> {
-                    sortByFreq = !sortByFreq;
-                    showDirectory();
-                })
-                .setNegativeButton("סגור", null)
-                .show();
+        // full screen in the glass line: search, two columns of cards; tap plays, ⋮ for the rest
+        new DirectoryScreen(this, ctl, sortByFreq).show();
     }
+
 
     void stationMenu(final Store.Station st) { stationMenu(st, null); }
 

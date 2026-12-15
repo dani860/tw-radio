@@ -46,8 +46,11 @@ public class RadioWidget extends AppWidgetProvider {
 
     private static void push(Context c, AppWidgetManager m, int[] ids, String title, String sub) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_radio);
-        v.setTextViewText(R.id.w_title, title);
-        v.setTextViewText(R.id.w_sub, sub);
+        try {
+            v.setImageViewBitmap(R.id.w_art, WidgetArt.draw(c, title, RadioCore.get().freq, sub));
+        } catch (Throwable e) {
+            RadioCore.get().log("widget art: " + e);
+        }
         v.setOnClickPendingIntent(R.id.w_next, action(c, NEXT, 1));
         v.setOnClickPendingIntent(R.id.w_prev, action(c, PREV, 2));
         v.setOnClickPendingIntent(R.id.w_body, PendingIntent.getActivity(c, 3,
