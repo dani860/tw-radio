@@ -41,10 +41,11 @@ final class BroadcastView extends View {
 
     // preset row geometry (design units)
     private static final float BW = 190, BH = 86, GAP = 12, BTOP = 556;
-    private static final float BX0 = (DW - (6 * BW + 5 * GAP)) / 2f;
     private static final float SC = BW / 310f;
     // scale
-    private static final float SC_L = 239, SC_R = 1017, SC_TOP = 384, SC_BOT = 496, PX_PER_RAW = 0.4f;
+    private static final float SC_TOP = 384, SC_BOT = 496, PX_PER_RAW = 0.4f;
+    /** Width of the screen in design units: 1256 at 16:9, more on wider screens. */
+    private float W = DW, SC_L = 239, SC_R = 1017, BX0 = 28, gapX = GAP;
     // seek / step blades
     private static final float BLADE_TOP = 404, BLADE_H = 72;
 
@@ -191,8 +192,20 @@ final class BroadcastView extends View {
         long now = SystemClock.uptimeMillis();
         float t = (now - t0) / 1000f;
         float s = Math.min(getWidth() / DW, getHeight() / DH);
-        float ox = (getWidth() - DW * s) / 2f, oy = (getHeight() - DH * s) / 2f;
+        W = getWidth() / s;                       // fill the whole width
+        float hDesign = getHeight() / s;          // and the whole height
+        float ox = 0, oy = (hDesign - DH) / 2f * s;
+        SC_L = 239; SC_R = W - 239;
+        gapX = Math.max(GAP, (W - 2 * 28 - 6 * BW) / 5f);
+        BX0 = (W - (6 * BW + 5 * gapX)) / 2f;
         c.drawColor(0xFF090D14);
+        if (oy > 0) {   // taller than 16:9: the background goes on above and below
+            p.reset();
+            p.setShader(new LinearGradient(0, 0, 0, getHeight(), new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, getWidth(), getHeight(), p);
+            p.setShader(null);
+        }
         c.save();
         c.translate(ox, oy);
         c.scale(s, s);
@@ -221,17 +234,19 @@ final class BroadcastView extends View {
         p.setAntiAlias(true);
         p.setShader(new LinearGradient(0, 0, 0, DH, new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
                 new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, DW, DH, p);
+        c.drawRect(0, 0, W, DH, p);
         // soft light in the playing colour behind the frequency
-        glow(c, DW / 2, 0.32f * DH, 760, 330, alpha(hue, 0.14f));
+        glow(c, W / 2, 0.32f * DH, 760, 330, alpha(hue, 0.14f));
         // drifting coloured light
         float d1 = (float) Math.sin(t * 2 * Math.PI / 14), d2 = (float) Math.sin(t * 2 * Math.PI / 18 + 1.3);
         glow(c, 160 + 40 * d1, 300 - 14 * d1, 300, 160, alpha(AMBER, 0.26f));
-        glow(c, 1090 - 40 * d2, 280 + 14 * d2, 330, 180, alpha(VIOLET, 0.26f));
-        glow(c, 640, 580, 270, 110, alpha(hue, 0.13f));
+        glow(c, W - 166 - 40 * d2, 280 + 14 * d2, 330, 180, alpha(VIOLET, 0.26f));
+        glow(c, W / 2, 580, 270, 110, alpha(hue, 0.13f));
         // thin light streaks
         p.setStyle(Paint.Style.STROKE);
         float sh = 6 * (float) Math.sin(t * 2 * Math.PI / 20);
+        c.save();
+        c.scale(W / DW, 1);
         streakPath(-20, 330 + sh, 260, 250, 520, 300, 700, 250 + sh, 1100, 150, 1290, 200);
         p.setShader(new LinearGradient(0, 0, DW, 0, new int[]{0, alpha(AMBER, 0.55f), alpha(CYAN, 0.35f), 0},
                 new float[]{0f, 0.35f, 0.6f, 1f}, Shader.TileMode.CLAMP));
@@ -242,10 +257,11 @@ final class BroadcastView extends View {
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         p.setStrokeWidth(1.1f);
         c.drawPath(streak, p);
+        c.restore();
         p.setStyle(Paint.Style.FILL);
         // glass sheen
-        p.setShader(new LinearGradient(0, 0, DW * 0.36f, DH * 0.5f, 0x0DFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, DW, DH, p);
+        p.setShader(new LinearGradient(0, 0, W * 0.36f, DH * 0.5f, 0x0DFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, W, DH, p);
         p.setShader(null);
     }
 
@@ -273,12 +289,12 @@ final class BroadcastView extends View {
         p.reset();
         p.setAntiAlias(true);
         p.setColor(0x26AFCDEB);
-        c.drawRect(36, 61, DW - 36, 62, p);
+        c.drawRect(36, 61, W - 36, 62, p);
         // clock
         text(c, android.text.format.DateFormat.format("HH:mm", System.currentTimeMillis()).toString(),
-                DW / 2, 38, 22, fReg, 0xFFE2EBF4, Paint.Align.CENTER);
+                W / 2, 38, 22, fReg, 0xFFE2EBF4, Paint.Align.CENTER);
         // lists (right side, right to left)
-        float x = DW - 36;
+        float x = W - 36;
         for (int i = 0; i < store.lists.size(); i++) {
             final int idx = i;
             boolean on = i == store.activeList;
@@ -300,7 +316,7 @@ final class BroadcastView extends View {
                 render();
             }, () -> a.listMenu(idx)));
             x -= w + (on ? 18 : 0) + 30;
-            if (x < DW / 2 + 80) break;
+            if (x < W / 2 + 80) break;
         }
         hits.add(new Hit(new RectF(x - 26, 8, x + 10, 56), a::addList, null));
         text(c, "+", x - 8, 39, 24, fLight, 0x80D6E2F0, Paint.Align.CENTER);
@@ -376,7 +392,7 @@ final class BroadcastView extends View {
         float width = widthOf(to, digitW, dotW);
         float gap = 26, antW = 108, antH = 111;
         float total = antW + gap + width;
-        float x0 = (DW - total) / 2f;
+        float x0 = (W - total) / 2f;
         float top = 150, base = top + 140 * 0.86f;
 
         if (antenna != null) {
@@ -434,7 +450,7 @@ final class BroadcastView extends View {
         float tw = tp.measureText(fq);
         float iconW = 36, gap = 12;
         float groupW = tw + gap + iconW;
-        float gx = (DW - groupW) / 2f, cy = 314;
+        float gx = (W - groupW) / 2f, cy = 314;
         text(c, fq, gx, cy + 9, 26, fReg, 0xC7D8E4F2, Paint.Align.LEFT);
         if (bcast != null) {
             p.reset();
@@ -455,7 +471,7 @@ final class BroadcastView extends View {
         if (side.isEmpty() && fc != null && fc[1] > 1) side = "תדר " + Math.max(1, fc[0]) + " מתוך " + fc[1];
 
         if (!core.connected) {
-            text(c, "אין חיבור לרדיו", DW / 2, ny + 9, 24, fSemi, AMBER, Paint.Align.CENTER);
+            text(c, "אין חיבור לרדיו", W / 2, ny + 9, 24, fSemi, AMBER, Paint.Align.CENTER);
         } else if (ctl.newAreaOffer != null && !ctl.scanning) {
             pill(c, ny, "אזור חדש · לסרוק?", a::confirmScan, ctl::dismissNewArea);
         } else if (ctl.offerJoin()) {
@@ -469,7 +485,7 @@ final class BroadcastView extends View {
             tp.setTextSize(17);
             String sd = TextUtils.ellipsize(side, tp, 440, TextUtils.TruncateAt.END).toString();
             float sw = sd.isEmpty() ? 0 : tp.measureText(sd) + 14;
-            float right = (DW + nw + sw) / 2f;
+            float right = (W + nw + sw) / 2f;
             text(c, name, right, ny + 9, 26, fBold, Color.WHITE, Paint.Align.RIGHT);
             if (!sd.isEmpty())
                 text(c, sd, right - nw - 14, ny + 8, 17, fReg, status.isEmpty() ? 0x99CDDAE8 : AMBER, Paint.Align.RIGHT);
@@ -494,7 +510,7 @@ final class BroadcastView extends View {
         tp.setTypeface(fMed);
         tp.setTextSize(17);
         float w = tp.measureText(label) + 36;
-        RectF b = new RectF(DW / 2 - w / 2, cy - 19, DW / 2 + w / 2, cy + 19);
+        RectF b = new RectF(W / 2 - w / 2, cy - 19, W / 2 + w / 2, cy + 19);
         p.reset();
         p.setAntiAlias(true);
         p.setColor(0x0AFFFFFF);
@@ -504,7 +520,7 @@ final class BroadcastView extends View {
         p.setColor(0x47AFCDEB);
         c.drawRoundRect(b, 9, 9, p);
         p.setStyle(Paint.Style.FILL);
-        text(c, label, DW / 2, cy + 6, 17, fMed, 0xFFDCE6F0, Paint.Align.CENTER);
+        text(c, label, W / 2, cy + 6, 17, fMed, 0xFFDCE6F0, Paint.Align.CENTER);
         hits.add(new Hit(b, tap, hold));
     }
 
@@ -567,8 +583,8 @@ final class BroadcastView extends View {
     private void drawBlades(Canvas c) {
         blade(c, seekL, 30, 82, () -> ctl.seekNext(false));
         blade(c, stepL, 120, 74, () -> { core.takeAudio(); ctl.stepTenth(false); });
-        blade(c, stepR, DW - 30 - 82 - 8 - 74, 74, () -> { core.takeAudio(); ctl.stepTenth(true); });
-        blade(c, seekR, DW - 30 - 82, 82, () -> ctl.seekNext(true));
+        blade(c, stepR, W - 30 - 82 - 8 - 74, 74, () -> { core.takeAudio(); ctl.stepTenth(true); });
+        blade(c, seekR, W - 30 - 82, 82, () -> ctl.seekNext(true));
     }
 
     private void blade(Canvas c, Bitmap b, float x, float w, Runnable r) {
@@ -589,7 +605,7 @@ final class BroadcastView extends View {
         int buttons = Math.max(6, list.size() + 1);
         for (int i = 0; i < 6; i++) {
             final int slot = page * 6 + i;
-            float x = BX0 + (5 - i) * (BW + GAP);
+            float x = BX0 + (5 - i) * (BW + gapX);
             if (slot >= buttons) continue;
             String id = list.get(slot);
             final Store.Station st = id == null ? null : store.stations.get(id);
@@ -679,7 +695,7 @@ final class BroadcastView extends View {
         // page dots
         if (n > 1) {
             float w = n * 14;
-            float x = DW / 2 + w / 2;
+            float x = W / 2 + w / 2;
             for (int pg = 0; pg < n; pg++) {
                 p.reset();
                 p.setAntiAlias(true);
