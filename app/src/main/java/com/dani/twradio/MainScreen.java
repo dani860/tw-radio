@@ -182,7 +182,7 @@ final class MainScreen {
         afChip = info("AF");
         locChip = info("LOC");
         afChip.setOnClickListener(v -> ctl.setAfWanted(!core.afOn()));
-        locChip.setOnClickListener(v -> core.write(RadioCore.MSG_STATUS, 4, (core.statusFlags & 0x08) != 0 ? 0 : 1));
+        locChip.setOnClickListener(v -> core.setLoc(!core.locOn()));
 
         altChip = action("");
         altChip.setOnClickListener(v -> ctl.nextFrequencyOfCurrent());

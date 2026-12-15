@@ -24,12 +24,16 @@ public class RadioService extends Service {
         nm.createNotificationChannel(new NotificationChannel(CH, "רדיו", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, MediaLink.notification(this, "רדיו פעיל", ""));
         RadioCore core = RadioCore.get();
+        core.setContext(this);
         core.connect();
         core.startWatchdog();
         Controller ctl = Controller.get(this);
         core.post(ctl::resumeLast, 4000);
         LocationTracker.get().start(this);
         link = new MediaLink(this, ctl);
+        WakeReturn w = WakeReturn.get(this);
+        w.start();
+        w.onWake("service start");
     }
 
     @Override

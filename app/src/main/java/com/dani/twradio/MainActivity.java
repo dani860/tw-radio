@@ -44,6 +44,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         installCrashCatcher();
         startForegroundService(new Intent(this, RadioService.class));
         core = RadioCore.get();
+        core.setContext(this);
         core.connect();
         ctl = Controller.get(this);
         store = ctl.store;
@@ -209,6 +210,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     @Override
     protected void onResume() {
         super.onResume();
+        WakeReturn.get(this).onResume(this);
         ctl.addUi(this);
         core.setForeground(true);
         core.takeAudio();
@@ -227,12 +229,20 @@ public class MainActivity extends Activity implements Controller.UiListener {
         super.onPause();
     }
 
+    @Override
+    protected void onStop() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        WakeReturn.get(this).onStop(this, pm == null || pm.isInteractive());
+        super.onStop();
+    }
+
     /** Back on the main screen closes the radio, as in the stock app. Home keeps it playing. */
     @Override
     public void onBackPressed() {
         if (store.backKeepsPlaying) { moveTaskToBack(true); return; }
         core.radioOff();
         NavDuck.get(this).release();
+        WakeReturn.get(this).onClosed();
         finish();
     }
 

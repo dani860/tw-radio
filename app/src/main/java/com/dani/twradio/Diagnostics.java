@@ -146,7 +146,17 @@ public final class Diagnostics {
     private void stepConnect(Runnable next) {
         set(iConn, State.RUN, "");
         if (!core.connected) core.connect();
-        if (core.connected) {
+        // some links (FYT) connect a moment later
+        delay(core.connected ? 0 : 3000, () -> connected(next));
+    }
+
+    private void connected(Runnable next) {
+        if (core.connected && !core.isTopWay()) {
+            set(iConn, State.PASS, "מחובר דרך " + core.linkName());
+            // the remaining checks speak TopWay; on this unit the log shows what happened
+            for (Item i : items) if (i != iConn && i != iKind) { i.state = State.INFO; i.detail = "לא נבדק במכשיר מסוג זה (ראו יומן)"; }
+            finish();
+        } else if (core.connected) {
             set(iConn, State.PASS, "מחובר");
             next.run();
         } else {

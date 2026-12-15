@@ -71,12 +71,20 @@ public class KeysActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        WakeReturn.get(this).onResume(this);
         ctl.keyLearner = code -> {
             if (!listening) return false; // not listening: the key acts normally
             learned(code);
             return true;
         };
         render();
+    }
+
+    @Override
+    protected void onStop() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        WakeReturn.get(this).onStop(this, pm == null || pm.isInteractive());
+        super.onStop();
     }
 
     @Override

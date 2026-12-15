@@ -208,7 +208,7 @@ final class SettingsScreen {
     private void reception() {
         toggle("AF של הרדיו", "הרדיו עובר לבד לתדר אחר של אותה תחנה", core.afOn(), on -> ctl.setAfWanted(on));
         toggle("LOC: תחנות חזקות בלבד", "כבוי = הסריקה מוצאת גם תחנות חלשות", (core.statusFlags & 0x08) != 0,
-                on -> core.write(RadioCore.MSG_STATUS, 4, on ? 1 : 0));
+                on -> core.setLoc(on));
         toggle("REG: גרסה אזורית", "להישאר בגרסה האזורית של התחנה", core.regOn(), on -> core.setReg(on));
         toggle("מעבר אוטומטי לתדר חזק יותר", "כשהקליטה אובדת, האפליקציה עוברת לתדר אחר של התחנה", store.autoFollow,
                 on -> { store.autoFollow = on; store.save(); });
@@ -228,6 +228,14 @@ final class SettingsScreen {
         toggle("מקשי ההגה עוברים בין הכפתורים", "הבא / הקודם = הכפתור הבא ברשימה", store.wheelControl,
                 on -> { store.wheelControl = on; store.save(); });
         action("מיפוי מקשי ההגה", "לבחור מה עושה כל מקש", () -> a.startActivity(new Intent(a, KeysActivity.class)));
+        toggle("בהדלקה: לחזור לאפליקציה הזו", "אם היא הייתה על המסך כשכיבית את הרכב, היא תחזור במקום הרדיו המקורי", store.returnToApp,
+                on -> {
+                    store.returnToApp = on;
+                    store.save();
+                    if (on && !WakeReturn.canOpenFromBackground(a)) askOverlay();
+                });
+        if (store.returnToApp && !WakeReturn.canOpenFromBackground(a))
+            action("לאשר \"הצגה מעל אפליקציות אחרות\"", "בלי האישור הזה אנדרואיד לא מרשה לאפליקציה לחזור לבד למסך", this::askOverlay);
         toggle("בהדלקה: לחזור לתחנה האחרונה", "הרדיו נדלק עם הרכב, על מה שהתנגן", store.autoResume,
                 on -> { store.autoResume = on; store.save(); });
         toggle("\"חזור\" משאיר את הרדיו דולק", "כבוי = \"חזור\" מכבה את הרדיו, כמו ברדיו המקורי", store.backKeepsPlaying,
@@ -245,6 +253,15 @@ final class SettingsScreen {
         action("יומן תקשורת", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
         action("מדריך קצר", "איך משתמשים בכל דבר במסך", () -> a.showGuide());
         action("בדיקת גרסה חדשה", "גרסה " + versionName(), () -> a.checkUpdate());
+    }
+
+    private void askOverlay() {
+        try {
+            a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + a.getPackageName())));
+        } catch (Exception e) {
+            a.toastDialog("לא נפתח מסך האישור. אפשר לאשר ידנית: הגדרות ← אפליקציות ← רדיו ← הצגה מעל אפליקציות אחרות.");
+        }
     }
 
     private void changed() {

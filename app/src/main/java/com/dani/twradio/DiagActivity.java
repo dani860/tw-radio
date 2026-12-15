@@ -77,10 +77,18 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        WakeReturn.get(this).onResume(this);
         diag.setListener(this);
         core.setForeground(true);
         core.takeAudio();
         render();
+    }
+
+    @Override
+    protected void onStop() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        WakeReturn.get(this).onStop(this, pm == null || pm.isInteractive());
+        super.onStop();
     }
 
     @Override

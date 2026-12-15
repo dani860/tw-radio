@@ -43,6 +43,7 @@ public final class Controller implements RadioCore.Listener {
 
     private Controller(Context c) {
         app = c.getApplicationContext();
+        core.setContext(app);
         store = Store.get(c);
         core.addListener(this);
         core.post(followTick, 3000);
@@ -80,7 +81,7 @@ public final class Controller implements RadioCore.Listener {
     public void importRadioList(final Runnable done) {
         importedPresets.clear();
         presetIds.clear();
-        core.write(RadioCore.MSG_STATUS, 255);
+        core.requestState();
         core.post(() -> {
             Store.PresetList l = new Store.PresetList("מהרדיו המקורי");
             for (String id : presetIds.values()) if (store.stations.containsKey(id) && !l.slots.contains(id)) l.slots.add(id);
