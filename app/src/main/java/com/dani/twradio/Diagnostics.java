@@ -46,10 +46,12 @@ public final class Diagnostics {
     private int origFreq = 0;
     private Map<Integer, Integer> countsAtStart = new TreeMap<>();
 
+    private final Item iKind;
     private final Item iConn, iQuery, iRange, iName, iPi, iFlags, iDirect, iStep, iSeek, iAf, iLoc, iMsgs;
 
     public Diagnostics(Controller ctl) {
         this.ctl = ctl;
+        iKind = add("סוג המכשיר");
         iConn = add("חיבור לרדיו");
         iQuery = add("בקשת מצב מהרדיו");
         iRange = add("תחום תדרים וצעד (הודעה 1030)");
@@ -63,6 +65,7 @@ public final class Diagnostics {
         iLoc = add("מתג LOC/DX (רגישות)");
         iMsgs = add("הודעות שהתקבלו בזמן הבדיקה");
 
+        steps.add(this::stepKind);
         steps.add(this::stepConnect);
         steps.add(this::stepQuery);
         steps.add(this::stepRange);
@@ -132,6 +135,14 @@ public final class Diagnostics {
 
     // ---------------- steps ----------------
 
+    /** Which kind of unit: only looks, sends nothing. Its full findings go into the log. */
+    private void stepKind(Runnable next) {
+        String k = Platform.kind(ctl.app);
+        core.log("platform:\n" + Platform.report(ctl.app).trim());
+        set(iKind, State.INFO, Platform.TOPWAY.equals(k) ? "TopWay: נתמך" : k + " · עדיין לא נתמך, הפרטים נשמרו ביומן");
+        next.run();
+    }
+
     private void stepConnect(Runnable next) {
         set(iConn, State.RUN, "");
         if (!core.connected) core.connect();
@@ -140,7 +151,7 @@ public final class Diagnostics {
             next.run();
         } else {
             set(iConn, State.FAIL, core.error == null ? "אין חיבור" : core.error);
-            for (Item i : items) if (i != iConn) { i.state = State.FAIL; i.detail = "אין חיבור לרדיו"; }
+            for (Item i : items) if (i != iConn && i != iKind) { i.state = State.FAIL; i.detail = "אין חיבור לרדיו"; }
             finish();
         }
     }

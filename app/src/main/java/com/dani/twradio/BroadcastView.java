@@ -597,6 +597,10 @@ final class BroadcastView extends View {
         float groupL = W / 2 - 120, groupR = W / 2 + 120;
         if (!core.connected) {
             text(c, "אין חיבור לרדיו", W / 2, NY, 30, fSemi, AMBER, Paint.Align.CENTER);
+            String k = Platform.kind(a);
+            if (!Platform.TOPWAY.equals(k))
+                text(c, "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון, ושלחו את היומן",
+                        W / 2, SIDE_Y, 20, fReg, 0xA6CDDAE8, Paint.Align.CENTER);
         } else if (ctl.newAreaOffer != null && !ctl.scanning) {
             RectF b = pill(c, NY - 12, "אזור חדש · לסרוק?", a::confirmScan, ctl::dismissNewArea);
             groupL = b.left; groupR = b.right;

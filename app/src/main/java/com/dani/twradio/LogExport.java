@@ -112,6 +112,7 @@ public final class LogExport {
                 .append(" · board ").append(Build.BOARD)
                 .append(" · Android ").append(Build.VERSION.RELEASE)
                 .append(" · build ").append(Build.DISPLAY).append('\n');
+        sb.append(Platform.report(c));
         sb.append(String.format(Locale.US, "radio: connected=%b band=%d freq=%d ps=\"%s\" pi=%04X flags=0x%02X rds=0x%02X%n",
                 core.connected, core.band, core.freq, core.ps, core.pi, core.statusFlags, core.rdsFlags));
         sb.append("range(1030): ").append(core.rangeInfo)

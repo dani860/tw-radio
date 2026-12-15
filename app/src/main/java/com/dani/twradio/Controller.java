@@ -38,7 +38,11 @@ public final class Controller implements RadioCore.Listener {
     public boolean scanning = false;
     public String status = "";
 
+    /** Application context, for things like Platform detection. */
+    public final Context app;
+
     private Controller(Context c) {
+        app = c.getApplicationContext();
         store = Store.get(c);
         core.addListener(this);
         core.post(followTick, 3000);
