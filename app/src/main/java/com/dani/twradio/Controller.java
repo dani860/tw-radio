@@ -277,9 +277,13 @@ public final class Controller implements RadioCore.Listener {
     // ================= preset lists =================
 
     /** A button: plays its station; pressed again while it plays = its next frequency. */
+    /** The station last started from a button (the screen lights that button fully). */
+    public volatile String slotPlayedId;
+
     public void playSlot(int slot) {
         String id = store.active().get(slot);
         if (id == null) return;
+        slotPlayedId = id;
         Store.Station cur = currentStation();
         if (cur != null && cur.id.equals(id) && cur.freqs.size() > 1 && !busy) { nextFrequencyOfCurrent(); return; }
         play(store.stations.get(id));

@@ -206,6 +206,8 @@ public final class Store {
     public int motion = 0;
     public boolean bigButtons = false;
     public boolean bigFreq = false;
+    /** Theme "שידור": words under the top-bar buttons (הגדרות, תחנות, סריקה). */
+    public boolean iconLabels = true;
     /** Lower the radio while navigation speaks (best effort; percent of the normal volume). */
     public boolean duckNav = false;
     public int duckPercent = 30;
@@ -699,6 +701,7 @@ public final class Store {
         root.put("motion", motion);
         root.put("bigButtons", bigButtons);
         root.put("bigFreq", bigFreq);
+        root.put("iconLabels", iconLabels);
         root.put("duckNav", duckNav);
         root.put("duckPercent", duckPercent);
         root.put("scannedAreas", new JSONArray(scannedAreas));
@@ -746,6 +749,7 @@ public final class Store {
         motion = tmp.motion;
         bigButtons = tmp.bigButtons;
         bigFreq = tmp.bigFreq;
+        iconLabels = tmp.iconLabels;
         duckNav = tmp.duckNav;
         duckPercent = tmp.duckPercent;
         scannedAreas.clear();
@@ -839,6 +843,7 @@ public final class Store {
         motion = root.optInt("motion", 0);
         bigButtons = root.optBoolean("bigButtons", false);
         bigFreq = root.optBoolean("bigFreq", false);
+        iconLabels = root.optBoolean("iconLabels", true);
         duckNav = root.optBoolean("duckNav", false);
         duckPercent = root.optInt("duckPercent", 30);
         JSONArray scA = root.optJSONArray("scannedAreas");

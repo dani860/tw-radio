@@ -202,11 +202,49 @@ final class Glass {
     // ------------------------------------------------------------ dialogs
     /** Every pop-up: the AlertDialog builder, dressed in glass once it is laid out. */
     static final class Builder extends AlertDialog.Builder {
+        private boolean list;
         Builder(Context c) { super(c, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+
+        /** Lists are built styled from the start (the size is right on the first layout: no
+         *  rows cut off, no scroll bar) and the window is a compact column, not half the screen. */
+        @Override public Builder setItems(CharSequence[] items, android.content.DialogInterface.OnClickListener l) {
+            list = true;
+            final Context c = getContext();
+            setAdapter(new android.widget.ArrayAdapter<CharSequence>(c, 0, items) {
+                @Override public View getView(int i, View cv, ViewGroup parent) {
+                    TextView t = cv instanceof TextView ? (TextView) cv : new TextView(c);
+                    t.setText(getItem(i));
+                    t.setTypeface(font(c, "regular"));
+                    t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+                    t.setTextColor(INK);
+                    t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    t.setTextDirection(View.TEXT_DIRECTION_RTL);
+                    t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+                    t.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                    t.setMinHeight(dp(c, 54));
+                    t.setPadding(dp(c, 26), dp(c, 6), dp(c, 26), dp(c, 6));
+                    return t;
+                }
+            }, l);
+            return this;
+        }
 
         @Override public AlertDialog create() {
             AlertDialog d = super.create();
             dress(d);
+            if (list) {
+                d.setOnShowListener(x -> {
+                    Window w = d.getWindow();
+                    if (w == null) return;
+                    int sw = getContext().getResources().getDisplayMetrics().widthPixels;
+                    w.setLayout(Math.min(dp(getContext(), 500), (int) (sw * 0.9f)), ViewGroup.LayoutParams.WRAP_CONTENT);
+                    ListView lv = d.getListView();
+                    if (lv != null) {
+                        lv.setVerticalScrollBarEnabled(false);
+                        lv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                    }
+                });
+            }
             return d;
         }
     }
@@ -295,8 +333,8 @@ final class Glass {
         restyle(v);
         if (v instanceof TextView) {
             TextView t = (TextView) v;
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-            t.setMinHeight(dp(c, 60));
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+            t.setMinHeight(dp(c, 54));
             t.setTextColor(INK);
             t.setTextDirection(View.TEXT_DIRECTION_RTL);
         }

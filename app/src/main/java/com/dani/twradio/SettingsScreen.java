@@ -119,7 +119,12 @@ final class SettingsScreen {
             t.setGravity(Gravity.CENTER_VERTICAL);
             t.setPadding(dp(20), dp(10), dp(20), dp(10));
             t.setMinimumHeight(dp(78));
-            t.setBackground(on ? Glass.chip(a, accent(), true) : Glass.button(a, 14, 0));
+            if (on) {
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(14));
+                g.setColor((accent() & 0x00FFFFFF) | 0x24000000);
+                t.setBackground(g);
+            } else t.setBackground(null);
             TextView n = Glass.text(a, TABS[i], 21, on ? "semibold" : "medium", on ? Glass.INK : 0xFFD6E2F0);
             t.addView(n);
             TextView l = Glass.text(a, TAB_LINES[i], 14, "regular", on ? accent() : Glass.DIM);
@@ -127,7 +132,7 @@ final class SettingsScreen {
             t.addView(l);
             t.setOnClickListener(v -> { tab = idx; fillRail(); fill(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.bottomMargin = dp(10);
+            lp.bottomMargin = dp(4);
             rail.addView(t, lp);
         }
     }
@@ -163,7 +168,14 @@ final class SettingsScreen {
             preview.render();
             preview.setActive(true);
         }
-        action("ערכת נושא", T.title, () -> { dlg.dismiss(); a.chooseTheme(); });
+        header("ערכת נושא");
+        list.addView(ThemePicker.grid(a, ctl, T.id, 4, t -> {
+            if (t.id.equals(T.id)) return;
+            dlg.dismiss();
+            a.switchTheme(t.id);
+            a.showSettings();
+        }), new LinearLayout.LayoutParams(-1, -2));
+        divider();
         if (broadcast) {
             swatches("צבע הדגשה", "המחוג, הכפתור שמתנגן, הלשונית הפעילה",
                     new int[]{0xFF38E1FF, 0xFFFF9A3C, 0xFFA64BFF, 0xFF5BE39B, 0xFFFF5470, 0xFFF2F6FA},
@@ -174,7 +186,9 @@ final class SettingsScreen {
                     store.glowLevel, v -> { store.glowLevel = v; changed(); });
             choice("תנועה", "האור שזז ברקע והמסגרת המשנה צבע", new String[]{"מלאה", "עדינה", "בלי תנועה"},
                     store.motion, v -> { store.motion = v; changed(); if (preview != null) preview.setActive(true); });
-            toggle("כפתורי תחנות גדולים יותר", "קל יותר ללחוץ בנסיעה", store.bigButtons,
+            toggle("כיתוב על כפתורי הפס העליון", "\"הגדרות\", \"תחנות\", \"סריקה\" ליד הסמלים", store.iconLabels,
+                    on -> { store.iconLabels = on; changed(); });
+            toggle("כפתורי תחנות גדולים יותר", "4 כפתורים במסך במקום 5, קל יותר ללחוץ בנסיעה", store.bigButtons,
                     on -> { store.bigButtons = on; changed(); });
             toggle("תדר גדול יותר", "התדר במרכז המסך, עוד יותר גדול", store.bigFreq,
                     on -> { store.bigFreq = on; changed(); });
@@ -245,9 +259,8 @@ final class SettingsScreen {
     private LinearLayout row(String title, String line) {
         LinearLayout r = new LinearLayout(a);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setMinimumHeight(dp(80));
-        r.setPadding(dp(22), dp(12), dp(22), dp(12));
-        r.setBackground(Glass.button(a, 16, 0));
+        r.setMinimumHeight(dp(78));
+        r.setPadding(dp(8), dp(12), dp(8), dp(12));
         LinearLayout txt = new LinearLayout(a);
         txt.setOrientation(LinearLayout.VERTICAL);
         txt.addView(Glass.text(a, title, 20, "semibold", Glass.INK));
@@ -257,10 +270,21 @@ final class SettingsScreen {
             txt.addView(l);
         }
         r.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(12);
-        list.addView(r, lp);
+        list.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        divider();
         return r;
+    }
+
+    private void divider() {
+        View d = new View(a);
+        d.setBackgroundColor(0x1AFFFFFF);
+        list.addView(d, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+    }
+
+    private void header(String s) {
+        TextView t = Glass.text(a, s, 15, "medium", Glass.DIM);
+        t.setPadding(dp(8), dp(18), dp(8), dp(10));
+        list.addView(t, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void toggle(String title, String line, boolean on, OnToggle cb) {

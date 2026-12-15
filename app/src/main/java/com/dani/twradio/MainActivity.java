@@ -191,7 +191,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         WARN = Glass.AMBER;
     }
 
-    private void switchTheme(String id) {
+    void switchTheme(String id) {
         store.theme = id;
         store.save();
         rebuild();
@@ -305,11 +305,11 @@ public class MainActivity extends Activity implements Controller.UiListener {
         if (st != null) {
             items.add("שנה שם");
             acts.add(() -> askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); }));
-            items.add("נקה את הכפתור");
-            acts.add(() -> withUndo("הכפתור נוקה", () -> store.active().set(slot, null)));
+            items.add("מחק מהכפתור");
+            acts.add(() -> clearSlot(slot));
         }
         new Glass.Builder(this)
-                .setTitle("כפתור " + (slot + 1))
+                .setTitle("כפתור " + (slot + 1) + (st != null ? " · " + st.label() : ""))
                 .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
                 .show();
     }
@@ -480,12 +480,15 @@ public class MainActivity extends Activity implements Controller.UiListener {
     }
 
     void chooseTheme() {
-        String[] names = new String[Theme.ALL.length];
-        for (int i = 0; i < names.length; i++) names[i] = Theme.ALL[i].title;
-        new Glass.Builder(this)
-                .setTitle("ערכת נושא")
-                .setItems(names, (d, w) -> switchTheme(Theme.ALL[w].id))
-                .show();
+        final AlertDialog[] dl = new AlertDialog[1];
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        View g = ThemePicker.grid(this, ctl, store.theme, 4, t -> { if (dl[0] != null) dl[0].dismiss(); switchTheme(t.id); });
+        g.setPadding(dp(20), dp(8), dp(20), dp(8));
+        sv.addView(g);
+        dl[0] = new Glass.Builder(this).setTitle("ערכת נושא").setView(sv).show();
+        android.view.Window w = dl[0].getWindow();
+        if (w != null) w.setLayout(Math.min(dp(900), (int) (getResources().getDisplayMetrics().widthPixels * 0.92f)), -2);
     }
 
     void doBackup() {
@@ -720,7 +723,27 @@ public class MainActivity extends Activity implements Controller.UiListener {
         showUndo(msg, before);
     }
 
-    private void showUndo(String msg, final String snapshot) {
+    /**
+     * Deleting a button leaves its place empty. The bar offers "בטל" and also "סגור רווח",
+     * which moves the following buttons one place back, so there is no question to answer.
+     */
+    void clearSlot(final int slot) {
+        final String before;
+        try { before = store.toJson(); } catch (Exception e) { store.active().set(slot, null); store.save(); render(); return; }
+        store.active().set(slot, null);
+        store.save();
+        render();
+        showUndo("הכפתור נמחק", before, "סגור רווח", () -> {
+            Store.PresetList l = store.active();
+            if (slot < l.slots.size() && l.slots.get(slot) == null) l.slots.remove(slot);
+            store.save();
+            render();
+        });
+    }
+
+    private void showUndo(String msg, final String snapshot) { showUndo(msg, snapshot, null, null); }
+
+    private void showUndo(String msg, final String snapshot, String extraLabel, final Runnable extra) {
         if (undoBar != null) undoBar.dismiss();
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -736,7 +759,18 @@ public class MainActivity extends Activity implements Controller.UiListener {
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(24), 0, dp(24), 0);
         bar.addView(b, new LinearLayout.LayoutParams(-2, dp(72)));
+        TextView x = null;
+        if (extra != null) {
+            View sep = new View(this);
+            sep.setBackgroundColor(0x33FFFFFF);
+            bar.addView(sep, new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(36)));
+            x = Glass.text(this, extraLabel, 20, "semibold", Glass.INK);
+            x.setGravity(Gravity.CENTER);
+            x.setPadding(dp(24), 0, dp(24), 0);
+            bar.addView(x, new LinearLayout.LayoutParams(-2, dp(72)));
+        }
         final android.widget.PopupWindow pw = new android.widget.PopupWindow(bar, -2, -2, false);
+        if (x != null) x.setOnClickListener(v -> { pw.dismiss(); if (undoBar == pw) undoBar = null; extra.run(); });
         b.setOnClickListener(v -> {
             pw.dismiss();
             try { store.restore(snapshot); } catch (Exception ignored) { }
@@ -747,7 +781,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         try {
             pw.showAtLocation(getWindow().getDecorView(), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, dp(120));
         } catch (Exception ignored) { return; }
-        ui.postDelayed(() -> { if (undoBar == pw) { pw.dismiss(); undoBar = null; } }, 6000);
+        ui.postDelayed(() -> { if (undoBar == pw) { pw.dismiss(); undoBar = null; } }, extra != null ? 9000 : 6000);
     }
 
     /** All frequencies of the playing station, big, with a quality meter; tap one to play it. */

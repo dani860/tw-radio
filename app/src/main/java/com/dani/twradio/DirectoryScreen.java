@@ -91,7 +91,7 @@ final class DirectoryScreen {
         root.addView(line, ll);
 
         GridView grid = new GridView(a);
-        grid.setNumColumns(2);
+        grid.setNumColumns(3);
         grid.setHorizontalSpacing(dp(14));
         grid.setVerticalSpacing(dp(14));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
@@ -134,6 +134,8 @@ final class DirectoryScreen {
         for (Store.Station st : all) {
             if (q.isEmpty()) { shown.add(st); continue; }
             boolean hit = st.label().toLowerCase(Locale.ROOT).contains(q);
+            String heb = hebrew(st);
+            if (heb != null && heb.contains(q)) hit = true;
             for (Store.Freq f : st.freqs) if (RadioCore.formatFreq(f.raw).startsWith(q)) hit = true;
             if (hit) shown.add(st);
         }
@@ -163,8 +165,12 @@ final class DirectoryScreen {
         g.setColor(st.colorValue() | 0xFF000000);
         dot.setBackground(g);
         top.addView(dot, new LinearLayout.LayoutParams(dp(12), dp(12)));
-        TextView name = Glass.text(a, st.label(), 21, "semibold", playing ? acc : Glass.INK);
+        // a Hebrew name from the national map when the station only sends Latin letters
+        String heb = hebrew(st);
+        TextView name = Glass.text(a, heb != null ? heb : st.label(), 21, "semibold", playing ? acc : Glass.INK);
         name.setSingleLine(true);
+        name.setTextDirection(View.TEXT_DIRECTION_RTL);
+        name.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
         nl.setMarginStart(dp(12));
@@ -173,7 +179,9 @@ final class DirectoryScreen {
             TextView on = Glass.text(a, "מתנגן", 14, "medium", acc);
             on.setPadding(dp(10), dp(4), dp(10), dp(4));
             on.setBackground(Glass.chip(a, acc, true));
-            top.addView(on, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(-2, -2);
+            ol.setMarginStart(dp(10));
+            top.addView(on, ol);
         }
         TextView more = Glass.text(a, "⋮", 26, "regular", Glass.DIM);
         more.setGravity(Gravity.CENTER);
@@ -184,18 +192,26 @@ final class DirectoryScreen {
         }));
         top.addView(more, new LinearLayout.LayoutParams(dp(52), dp(44)));
         c.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        if (heb != null) {
+            TextView sent = Glass.text(a, st.label(), 14, "regular", Glass.DIM);
+            sent.setSingleLine(true);
+            sent.setTextDirection(View.TEXT_DIRECTION_RTL);
+            sent.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            sent.setPadding(dp(24), dp(2), 0, 0);
+            c.addView(sent, new LinearLayout.LayoutParams(-1, -2));
+        }
 
         // every frequency, with its little meter; the playing one lit
         LinearLayout freqs = new LinearLayout(a);
         freqs.setGravity(Gravity.CENTER_VERTICAL);
         int n = 0;
         for (Store.Freq f : st.freqs) {
-            if (n++ >= 4) break;
+            if (n++ >= 3) break;
             boolean now = playing && f.raw == ctl.core.freq;
             freqs.addView(freqChip(f, now, acc), chipLp(n > 1));
         }
-        if (st.freqs.size() > 4) {
-            TextView more2 = Glass.text(a, "+" + (st.freqs.size() - 4), 15, "regular", Glass.DIM);
+        if (st.freqs.size() > 3) {
+            TextView more2 = Glass.text(a, "+" + (st.freqs.size() - 3), 15, "regular", Glass.DIM);
             freqs.addView(more2, chipLp(true));
         }
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
@@ -206,6 +222,15 @@ final class DirectoryScreen {
         c.setOnLongClickListener(v -> { a.stationMenu(st, adapter::notifyDataSetChanged); return true; });
         c.setContentDescription(st.label());
         return c;
+    }
+
+    /** The national map's Hebrew name for a station the user has not named, if the map knows it. */
+    private static String hebrew(Store.Station st) {
+        if (!st.customName.isEmpty() || st.freqs.isEmpty()) return null;
+        String g = Seed.guess(st.bestFreq());
+        if (g == null || g.equals(st.label())) return null;
+        for (int i = 0; i < g.length(); i++) if (g.charAt(i) >= 0x5D0 && g.charAt(i) <= 0x5EA) return g;
+        return null;
     }
 
     private LinearLayout.LayoutParams chipLp(boolean gap) {
@@ -222,8 +247,8 @@ final class DirectoryScreen {
         ch.setBackground(Glass.chip(a, acc, on));
         TextView t = Glass.text(a, RadioCore.formatFreq(f.raw), 16, on ? "semibold" : "regular", on ? Glass.INK : 0xFFD6E2F0);
         ch.addView(t, new LinearLayout.LayoutParams(-2, -2));
-        Meter m = new Meter(a, Store.bars(f), on ? acc : 0xB3E4EDF6);
-        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(22), dp(14));
+        Meter m = new Meter(a, Store.bars(f), on ? acc : 0xFFE4EDF6);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(24), dp(16));
         ml.leftMargin = dp(8);
         ch.addView(m, ml);
         return ch;
@@ -237,7 +262,7 @@ final class DirectoryScreen {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), bw = w / 5f;
             for (int i = 0; i < 5; i++) {
-                p.setColor(i < bars ? color : 0x29FFFFFF);
+                p.setColor(i < bars ? color : 0x40FFFFFF);
                 float bh = h * (0.35f + 0.13f * i);
                 c.drawRoundRect(i * bw + 1, h - bh, (i + 1) * bw - 1, h, 1.5f, 1.5f, p);
             }
