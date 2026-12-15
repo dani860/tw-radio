@@ -99,6 +99,8 @@ final class SettingsScreen {
                 on -> { store.autoResume = on; store.save(); });
         toggle("\"חזור\" משאיר את הרדיו דולק", "כבוי = \"חזור\" מכבה את הרדיו, כמו ברדיו המקורי", store.backKeepsPlaying,
                 on -> { store.backKeepsPlaying = on; store.save(); });
+        toggle("צבע לפי התחנה", "בערכת \"שידור\": התחנה שמתנגנת צובעת את הזוהר בצבע שלה", store.stationColors,
+                on -> { store.stationColors = on; store.save(); });
 
         section("נתונים");
         action("גיבוי עכשיו", "קובץ בתיקייה Download/TwRadio (גיבוי אוטומטי נעשה כל יום)", () -> a.doBackup());

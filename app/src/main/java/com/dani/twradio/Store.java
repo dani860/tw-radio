@@ -198,6 +198,8 @@ public final class Store {
     public boolean afWanted = false;
     /** Back on the main screen: false = radio off (like the stock radio), true = keep playing. */
     public boolean backKeepsPlaying = false;
+    /** Theme "שידור": the playing station's colour tints the screen. */
+    public boolean stationColors = true;
     /** ~10 km areas already scanned, and areas where a scan was already offered. */
     public final java.util.Set<String> scannedAreas = new java.util.LinkedHashSet<>();
     public final java.util.Set<String> offeredAreas = new java.util.LinkedHashSet<>();
@@ -682,6 +684,7 @@ public final class Store {
         root.put("follow", autoFollow);
         root.put("afw", afWanted);
         root.put("backKeeps", backKeepsPlaying);
+        root.put("stationColors", stationColors);
         root.put("scannedAreas", new JSONArray(scannedAreas));
         root.put("offeredAreas", new JSONArray(offeredAreas));
         root.put("wheel", wheelControl);
@@ -721,6 +724,7 @@ public final class Store {
         currentStationId = tmp.currentStationId;
         afWanted = tmp.afWanted;
         backKeepsPlaying = tmp.backKeepsPlaying;
+        stationColors = tmp.stationColors;
         scannedAreas.clear();
         scannedAreas.addAll(tmp.scannedAreas);
         offeredAreas.clear();
@@ -806,6 +810,7 @@ public final class Store {
         autoFollow = root.optBoolean("follow", false);
         afWanted = root.optBoolean("afw", false);
         backKeepsPlaying = root.optBoolean("backKeeps", false);
+        stationColors = root.optBoolean("stationColors", true);
         JSONArray scA = root.optJSONArray("scannedAreas");
         if (scA != null) for (int i = 0; i < scA.length(); i++) scannedAreas.add(scA.optString(i));
         JSONArray ofA = root.optJSONArray("offeredAreas");

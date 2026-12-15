@@ -14,9 +14,9 @@ import android.graphics.Typeface;
  */
 public final class Theme {
 
-    public static final int LAYOUT_A = 0, LAYOUT_B = 1, LAYOUT_C = 2;
+    public static final int LAYOUT_A = 0, LAYOUT_B = 1, LAYOUT_C = 2, LAYOUT_D = 3;
     public static final String MODERN = "classic", FUTURE_ID = "future", RETRO = "retro",
-            TUBES = "tubes", LCD = "lcd", TRANSISTOR = "transistor", FLAP = "flap";
+            TUBES = "tubes", LCD = "lcd", TRANSISTOR = "transistor", FLAP = "flap", BROADCAST = "broadcast";
 
     public final String id;
     public final String title;
@@ -56,8 +56,9 @@ public final class Theme {
     public static final Theme LCD_T = lcd();
     public static final Theme TRANSISTOR_T = transistor();
     public static final Theme FLAP_T = flap();
+    public static final Theme BROADCAST_T = broadcast();
     /** Order in the theme picker. */
-    public static final Theme[] ALL = {MODERN_NIGHT, FUTURE, RETRO_T, TUBES_T, LCD_T, TRANSISTOR_T, FLAP_T};
+    public static final Theme[] ALL = {BROADCAST_T, MODERN_NIGHT, FUTURE, RETRO_T, TUBES_T, LCD_T, TRANSISTOR_T, FLAP_T};
 
     /** The theme to show now: the user's choice (the modern one has a day variant). */
     public static Theme resolve(Store st) {
@@ -208,6 +209,20 @@ public final class Theme {
         t.nameFont = "heebo"; t.nameWeight = 800; t.nameSize = 40;
         t.freqFont = "oswald"; t.freqWeight = 500; t.freqSize = 56;
         return t;
+    }
+
+    /** Layout D: the broadcast screen, drawn whole by {@link BroadcastView}; these colours serve the dialogs. */
+    private static Theme broadcast() {
+        Theme t = modern(false);
+        Theme b = new Theme(BROADCAST, "שידור · זכוכית ואור", LAYOUT_D);
+        b.background = new int[]{Color.rgb(26, 34, 48), Color.rgb(9, 13, 20)};
+        b.card = t.card; b.cardHi = t.cardHi; b.cardText = t.cardText; b.cardDim = t.cardDim; b.cardOnText = t.cardOnText;
+        b.accent = Color.rgb(56, 225, 255); b.accent2 = Color.rgb(166, 75, 255);
+        b.text = t.text; b.dim = t.dim; b.warn = Color.rgb(255, 154, 60);
+        b.panel = t.panel; b.tabOn = b.accent; b.tabOnText = Color.rgb(4, 18, 31); b.tabOff = 0; b.tabOffText = t.dim;
+        b.bar = 0; b.barText = t.text; b.arrow = t.arrow; b.arrowText = t.text; b.radius = 12;
+        b.nameFont = "plex"; b.freqFont = "plex"; b.bodyFont = "heebo";
+        return b;
     }
 
     /** A darker shade of a colour, for poster gradients. */

@@ -70,6 +70,7 @@ final class MainScreen {
     private TextView scanLabel, bandLabel;
     private FxViews.IconView scanIcon;
     private String lastCards = "";
+    private BroadcastView broadcast;
 
     MainScreen(MainActivity a, Controller ctl, Theme t) {
         this.a = a;
@@ -141,6 +142,12 @@ final class MainScreen {
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         s = Math.min(dm.widthPixels / 1280f, dm.heightPixels / 720f);
         page = Math.max(0, Math.min(page, pages() - 1));
+
+        if (T.layout == Theme.LAYOUT_D) {
+            broadcast = new BroadcastView(a, ctl);
+            broadcast.render();
+            return broadcast;
+        }
 
         FrameLayout root = new FrameLayout(a);
         if (is(Theme.FUTURE_ID)) {
@@ -661,6 +668,7 @@ final class MainScreen {
 
     // =================================================================
     void render() {
+        if (broadcast != null) { broadcast.render(); return; }
         if (presets == null) return;
         Store.Station cur = ctl.currentStation();
 
@@ -886,7 +894,7 @@ final class MainScreen {
         if (st != null) Toast.makeText(a, "נשמר בכפתור " + (slot + 1) + ": " + st.label(), Toast.LENGTH_SHORT).show();
     }
 
-    void setActive(boolean on) { }
+    void setActive(boolean on) { if (broadcast != null) broadcast.setActive(on); }
 
     void leave() { }
 
