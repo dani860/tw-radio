@@ -102,6 +102,7 @@ public class StoreTest {
         s.active().area = "1:2";
         s.afWanted = true;
         s.scannedAreas.add("3:4");
+        s.builtInVersion = Store.BUILT_IN_VERSION;   // an older backup would get the built-in stations added
         String json = s.toJson();
         Store t = Store.forTest();
         t.restore(json);
