@@ -607,7 +607,7 @@ public final class Controller implements RadioCore.Listener {
         long now = SystemClock.elapsedRealtime();
         if (now - core.lastFreqChange < 8000) return; // just tuned: give RDS time
         boolean hasRds = core.pi != 0 || !core.ps.isEmpty();
-        boolean rdsOk = hasRds && (core.rdsUpdates < 3 || now - core.lastRdsTime < 6000);
+        boolean rdsOk = hasRds && !core.rdsLostFor(6000);
         String key = cell + "@" + core.freq;
         if (rdsOk && !key.equals(lastGoodCell)) {
             lastGoodCell = key;
@@ -630,8 +630,8 @@ public final class Controller implements RadioCore.Listener {
             Store.Station st = currentStation();
             if (st == null || st.freqs.size() < 2 || !st.hasRds()) return;
             long now = SystemClock.elapsedRealtime();
-            boolean rdsLost = core.rdsLostFor(12000) && now - core.lastFreqChange > 12000;
-            if (rdsLost && now - lastFollow > 30000) {
+            boolean rdsLost = core.rdsLostFor(15000) && now - core.lastFreqChange > 15000;
+            if (rdsLost && now - lastFollow > 120000) {
                 lastFollow = now;
                 if (lastBadCell == null || !lastBadCell.endsWith("@" + core.freq)) store.markBad(st, core.freq);
                 core.log("RDS lost on " + core.freq + ", following station");
@@ -885,13 +885,23 @@ public final class Controller implements RadioCore.Listener {
      * name; scanning the same area again updates that list instead of adding another.
      * Returns the list's name.
      */
-    public String organizeScan() {
+    public String organizeScan() { return organizeScan(-1, null); }
+
+    /**
+     * Puts what the scan found into a list: {@code into} = an existing list's index, or -1
+     * for a new list named {@code newName}. Sorted by frequency (88 → 108), unnamed included.
+     */
+    public String organizeScan(int into, String newName) {
         List<String> ids = scanResult;
         scanResult = null;
         if (ids == null || ids.isEmpty()) return null;
         String area = LocationTracker.get().area();
-        Store.PresetList l = null;
-        if (area != null) for (Store.PresetList x : store.lists) if (area.equals(x.area)) l = x;
+        Store.PresetList l = into >= 0 && into < store.lists.size() ? store.lists.get(into) : null;
+        if (l == null && newName != null) {
+            l = new Store.PresetList(newName);
+            store.lists.add(l);
+        }
+        if (l == null && area != null) for (Store.PresetList x : store.lists) if (area.equals(x.area)) l = x;
         if (l == null) {
             l = new Store.PresetList("סריקה " + new java.text.SimpleDateFormat("d.M", java.util.Locale.US).format(new java.util.Date()));
             if (area != null) l.area = area;
@@ -902,12 +912,7 @@ public final class Controller implements RadioCore.Listener {
         for (String id : ids) if (store.stations.containsKey(id)) all.add(id);
         List<Store.Station> sts = new ArrayList<>();
         for (String id : all) sts.add(store.stations.get(id));
-        final java.text.Collator col = java.text.Collator.getInstance(new java.util.Locale("he"));
-        java.util.Collections.sort(sts, (x, y) -> {
-            boolean nx = x.hasRds() || !x.customName.isEmpty(), ny = y.hasRds() || !y.customName.isEmpty();
-            if (nx != ny) return nx ? -1 : 1; // unnamed ones at the end
-            return col.compare(x.label(), y.label());
-        });
+        java.util.Collections.sort(sts, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
         l.slots.clear();
         for (Store.Station x : sts) l.slots.add(x.id);
         store.activeList = store.lists.indexOf(l);

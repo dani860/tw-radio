@@ -327,7 +327,25 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private void offerScanList() {
         final List<String> found = ctl.scanResult;
         if (found == null || found.isEmpty()) { ctl.scanResult = null; return; }
-        withUndo("נמצאו " + found.size() + " תחנות · סודרו ברשימה לפי שמות", () -> ctl.organizeScan());
+        final int n = found.size();
+        final String[] names = new String[store.lists.size()];
+        for (int i = 0; i < names.length; i++) names[i] = store.lists.get(i).name;
+        scanDialog = new Glass.Builder(this)
+                .setTitle("הסריקה מצאה " + n + " תחנות")
+                .setMessage("לשמור אותן ברשימה? הן יסודרו לפי התדר. גם אם לא, הן יופיעו ב\"כל התחנות\".")
+                .setPositiveButton("רשימה חדשה", (d, w) -> askText("שם הרשימה",
+                        "סריקה " + new java.text.SimpleDateFormat("d.M", java.util.Locale.US).format(new java.util.Date()),
+                        s -> { ctl.organizeScan(-1, s); render(); }))
+                .setNeutralButton("להוסיף לרשימה קיימת", (d, w) -> new Glass.Builder(this)
+                        .setTitle("לאיזו רשימה?")
+                        .setItems(names, (d2, i) -> { ctl.organizeScan(i, null); render(); })
+                        .setOnCancelListener(x -> ctl.scanResult = null)
+                        .show())
+                .setNegativeButton("לא לשמור", (d, w) -> ctl.scanResult = null)
+                .create();
+        scanDialog.setOnDismissListener(x -> scanDialog = null);
+        scanDialog.setOnCancelListener(x -> ctl.scanResult = null);
+        scanDialog.show();
     }
 
     void addList() {

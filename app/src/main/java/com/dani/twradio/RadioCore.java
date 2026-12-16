@@ -187,9 +187,31 @@ public final class RadioCore {
     public boolean regOn() { return (rdsFlags & 0x04) != 0; }
     public boolean locOn() { return (statusFlags & 0x08) != 0; }
 
-    /** True when the radio repeats RDS and it has gone silent for {@code ms}. */
+    /** Since when the radio says there is no RDS on this frequency (0 = it has not said so). */
+    private long rdsGoneSince = 0;
+
+    /**
+     * True only when RDS is really gone. The TopWay radio sends the station code once per
+     * frequency and does not repeat it (log 2026-12-16: "RDS lost" while the radiotext kept
+     * coming every second, and the app jumped to a worse frequency). So: the radio said "no
+     * RDS" and nothing came since for {@code ms}, or no RDS sign of any kind for 4 × ms.
+     */
     public boolean rdsLostFor(long ms) {
-        return rdsUpdates >= 3 && SystemClock.elapsedRealtime() - lastRdsTime > ms;
+        if (rdsUpdates < 1) return false;
+        long now = SystemClock.elapsedRealtime();
+        if (rdsGoneSince > 0 && now - rdsGoneSince > ms) return true;
+        return now - lastRdsTime > ms * 4;
+    }
+
+    /** Any sign of RDS on this frequency: code, name or radiotext. */
+    void rdsAlive() {
+        lastRdsTime = SystemClock.elapsedRealtime();
+        rdsGoneSince = 0;
+    }
+
+    /** The radio reported no station code here. */
+    void rdsGone() {
+        if (rdsGoneSince == 0) rdsGoneSince = SystemClock.elapsedRealtime();
     }
 
     // ---------- reports from the link ----------
@@ -209,6 +231,7 @@ public final class RadioCore {
         pi = 0;
         lastRdsTime = 0;
         rdsUpdates = 0;
+        rdsGoneSince = 0;
     }
 
     void onPs(String s) {
@@ -216,13 +239,13 @@ public final class RadioCore {
         String t = s.trim();
         if (t.isEmpty()) return;
         ps = t;
-        lastRdsTime = SystemClock.elapsedRealtime();
+        rdsAlive();
         rdsUpdates++;
     }
 
     void onPi(int p) {
         pi = p;
-        lastRdsTime = SystemClock.elapsedRealtime();
+        rdsAlive();
         rdsUpdates++;
     }
 

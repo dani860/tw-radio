@@ -264,7 +264,7 @@ final class FytLink implements RadioLink {
                 }
                 break;
             case 6: core.rdsFlags = v != 0 ? core.rdsFlags | 0x40 : core.rdsFlags & ~0x40; core.rdsSeen = true; break;
-            case 13: core.rt = s0(strs).trim(); break;
+            case 13: core.rt = s0(strs).trim(); if (!core.rt.isEmpty()) core.rdsAlive(); break;
             case 16:
                 if (ints != null && ints.length >= 3) {
                     core.rangeInfo = "fyt " + Arrays.toString(ints);

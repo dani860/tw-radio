@@ -194,7 +194,10 @@ final class TopWayLink implements RadioLink {
                 }
                 break;
             case MSG_RT_TEXT:
-                if (m.obj instanceof String) core.rt = ((String) m.obj).trim();
+                if (m.obj instanceof String) {
+                    core.rt = ((String) m.obj).trim();
+                    if (!core.rt.isEmpty()) core.rdsAlive();
+                }
                 break;
             case MSG_RT:
                 core.rangeInfo = "a1=" + m.arg1 + " a2=" + m.arg2 + (obj.isEmpty() ? "" : " " + obj);
@@ -230,6 +233,7 @@ final class TopWayLink implements RadioLink {
                 core.rdsSeen = true;
                 int p = (m.arg1 >> 16) & 0xFFFF;
                 if (p != 0) core.onPi(p);
+                else if (!(m.obj instanceof String)) core.rdsGone();
                 // some firmwares send the PS name with this message
                 if (m.obj instanceof String) core.onPs((String) m.obj);
                 break;

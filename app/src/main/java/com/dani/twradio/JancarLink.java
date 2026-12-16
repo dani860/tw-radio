@@ -311,7 +311,7 @@ final class JancarLink implements RadioLink {
                 core.onPs(s);
                 core.log("< jancar PS \"" + s + "\" pi=" + Integer.toHexString(a));
                 break;
-            case 22: core.rt = s == null ? "" : s.trim(); break;
+            case 22: core.rt = s == null ? "" : s.trim(); if (!core.rt.isEmpty()) core.rdsAlive(); break;
             case 29: flag(0x10, b != 0); break;
             default: core.log("< jancar callback " + code);
         }
