@@ -220,7 +220,7 @@ public final class Store {
     public boolean wheelControl = true;
     public boolean autoResume = true;     // after start-up / wake: tune back to the last station
     public String theme = "future";       // "future" or "classic"
-    public int dayNight = 0;              // 0 auto, 1 day, 2 night
+    public int dayNight = 0;              // 0 by the hour, 1 day, 2 night, 3 like the screen
     public boolean animations = true;
     public boolean mediaSession = false;  // show the station to the system's media controls (experimental)
     /** Steering-wheel key code -> action name (see Controller.ACTIONS); empty = defaults. */

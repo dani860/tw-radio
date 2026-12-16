@@ -842,7 +842,7 @@ final class ClassicView extends View {
     // ------------------------------------------------------------------- a suggestion pill
     private RectF pill(Canvas c, float cx, float cy, Now n, float size, Typeface f, int fill, int stroke, int ink, float rad, Paint.Align al) {
         float w = measure(n.pill, size, f) + 44;
-        float h = size + 26;
+        float h = size + 20;
         float l = al == Paint.Align.CENTER ? cx - w / 2 : (al == Paint.Align.RIGHT ? cx - w : cx);
         RectF b = new RectF(l, cy - h / 2, l + w, cy + h / 2);
         box(c, b.left, b.top, b.right, b.bottom, rad, fill);
@@ -1062,7 +1062,7 @@ final class ClassicView extends View {
         float ns = fitSize(n.name, nameSize, nf, max);
         text(c, n.name, 1248, 64, ns, nf, n.noConn ? 0xFFFFAA3C : (n.guess ? dim : ink), Paint.Align.RIGHT);
         add(Math.max(leftLimit, 1248 - measure(n.name, ns, nf)) - 8, 18, 1252, 74, this::nameTap, a::showFrequencies);
-        if (n.pill != null) pill(c, 1248, 98, n, 16, bf, alpha(ink, 0.08f), alpha(ink, 0.45f), ink, 10, Paint.Align.RIGHT);
+        if (n.pill != null) pill(c, 1248, 88, n, 15, bf, alpha(ink, 0.08f), alpha(ink, 0.45f), ink, 10, Paint.Align.RIGHT);
         else textFit(c, n.sub, 1248, 92, 19, bf, dim, Paint.Align.RIGHT, max);
     }
 

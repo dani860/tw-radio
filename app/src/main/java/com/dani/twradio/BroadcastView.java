@@ -42,6 +42,17 @@ final class BroadcastView extends View {
 
     static final float DW = 1256f, DH = 696f;
     private static final int CYAN = 0xFF38E1FF, AMBER = 0xFFFF9A3C, VIOLET = 0xFFA64BFF, RED = 0xFFE0365A;
+    private static final int[] DAY_BG = {0xFFF4F8FC, 0xFFE6EDF5, 0xFFD8E2EE};
+
+    /** In the day a bright accent is too faint on white: the same hue, deeper. */
+    private static int dayAccent(int c) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        if (hsv[1] < 0.15f) return 0xFF0F1B2A;     // white accent → ink
+        hsv[1] = Math.max(hsv[1], 0.75f);
+        hsv[2] = Math.min(hsv[2], 0.72f);
+        return Color.HSVToColor(hsv);
+    }
     private static final int MAX_SLOTS = 400;
 
     // preset strip geometry (design units), set per frame
@@ -78,6 +89,8 @@ final class BroadcastView extends View {
     private final Path streak = new Path();
 
     private boolean active;
+    /** Day: the same screen, light. Night (the original) is unchanged. */
+    private boolean day;
     private final long t0 = SystemClock.uptimeMillis();
     private float scale = 1f;
 
@@ -238,6 +251,8 @@ final class BroadcastView extends View {
         float ox = 0, oy = (hDesign - DH) / 2f * s;
         SC_L = 230; SC_R = W - 230;
         acc = store.accentColor | 0xFF000000;
+        day = !Theme.isNight(store);
+        if (day) acc = dayAccent(acc);
         gmul = store.glowLevel == 0 ? 0.55f : store.glowLevel == 2 ? 1.5f : 1f;
         visible = store.bigButtons ? 4 : 5;
         BW = (W - 2 * MARGIN - (visible - 1) * GAP) / visible;
@@ -253,10 +268,10 @@ final class BroadcastView extends View {
         }
         if (!swiping && scrollAt < 0) scroll = Math.max(0, Math.min(maxScroll(), scroll));
 
-        c.drawColor(0xFF090D14);
+        c.drawColor(day ? 0xFFD8E2EE : 0xFF090D14);
         if (oy > 0) {   // taller than 16:9: the background goes on above and below
             p.reset();
-            p.setShader(new LinearGradient(0, 0, 0, getHeight(), new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
+            p.setShader(new LinearGradient(0, 0, 0, getHeight(), day ? DAY_BG : new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, getWidth(), getHeight(), p);
             p.setShader(null);
@@ -286,7 +301,7 @@ final class BroadcastView extends View {
     private void drawBackground(Canvas c, float t, int hue) {
         p.reset();
         p.setAntiAlias(true);
-        p.setShader(new LinearGradient(0, 0, 0, DH, new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
+        p.setShader(new LinearGradient(0, 0, 0, DH, day ? DAY_BG : new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
                 new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, W, DH, p);
         // soft light in the playing colour behind the frequency
@@ -345,12 +360,13 @@ final class BroadcastView extends View {
         p.reset();
         p.setAntiAlias(true);
         p.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                lit ? alpha(acc, 0.22f) : 0x1FFFFFFF, lit ? alpha(acc, 0.08f) : 0x0AFFFFFF, Shader.TileMode.CLAMP));
+                lit ? alpha(acc, day ? 0.16f : 0.22f) : (day ? 0xF2FFFFFF : 0x1FFFFFFF),
+                lit ? alpha(acc, day ? 0.06f : 0.08f) : (day ? 0xD9EEF3F8 : 0x0AFFFFFF), Shader.TileMode.CLAMP));
         c.drawRoundRect(b, 14, 14, p);
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1.2f);
-        p.setColor(lit ? alpha(acc, 0.85f) : 0x47AFCDEB);
+        p.setColor(lit ? alpha(acc, 0.85f) : (day ? 0x33284670 : 0x47AFCDEB));
         if (lit) p.setShadowLayer(10, 0, 0, alpha(acc, 0.5f * gmul));
         c.drawRoundRect(b, 14, 14, p);
         p.clearShadowLayer();
@@ -371,7 +387,7 @@ final class BroadcastView extends View {
         lx += 10;
         float cy = BAR_TOP + BAR_H / 2;
         boolean st = (core.statusFlags & 0x10) != 0;
-        int ink = st ? Color.WHITE : 0x59D6E2F0;
+        int ink = st ? k(Color.WHITE) : k(0x59D6E2F0);
         p.reset();
         p.setAntiAlias(true);
         p.setStyle(Paint.Style.STROKE);
@@ -385,7 +401,7 @@ final class BroadcastView extends View {
         tp.setTextSize(16);
         float ax = lx + 26 + tp.measureText("STEREO") + 16;
         boolean af = core.afOn();
-        text(c, "AF", ax, cy + 6, 16, fMed, af ? Color.WHITE : 0x59D6E2F0, Paint.Align.LEFT);
+        text(c, "AF", ax, cy + 6, 16, fMed, af ? k(Color.WHITE) : k(0x8CD6E2F0), Paint.Align.LEFT);
         hits.add(new Hit(new RectF(ax - 8, BAR_TOP, ax + 34, BAR_TOP + BAR_H), () -> ctl.setAfWanted(!core.afOn()), null));
         stripL = ax + 34 + 24;
 
@@ -414,7 +430,7 @@ final class BroadcastView extends View {
             RectF b = new RectF(x - w, BAR_TOP, x, BAR_TOP + BAR_H);
             if (b.right > stripL && b.left < right + 4) {
                 glassBox(c, b, on);
-                text(c, name, x - 22, cy + 7, 19, on ? fSemi : fReg, on ? Color.WHITE : 0xCCD6E2F0, Paint.Align.RIGHT);
+                text(c, name, x - 22, cy + 7, 19, on ? fSemi : fReg, on ? k(Color.WHITE) : k(0xCCD6E2F0), Paint.Align.RIGHT);
                 if (on) {
                     p.setColor(acc);
                     p.setShadowLayer(8, 0, 0, acc);
@@ -434,20 +450,20 @@ final class BroadcastView extends View {
         RectF plus = new RectF(x - BAR_H, BAR_TOP, x, BAR_TOP + BAR_H);
         if (plus.right > stripL) {
             glassBox(c, plus, false);
-            text(c, "+", plus.centerX(), cy + 10, 30, fLight, 0xCCD6E2F0, Paint.Align.CENTER);
+            text(c, "+", plus.centerX(), cy + 10, 30, fLight, k(0xCCD6E2F0), Paint.Align.CENTER);
             hits.add(new Hit(plus, a::addList, null));
         }
         c.restore();
         // a soft fade where the strip goes on under the edge
         if (listMax > 0 && listScroll < listMax - 1) {
             p.reset();
-            p.setShader(new LinearGradient(stripL, 0, stripL + 40, 0, 0xFF161D2A, 0x00161D2A, Shader.TileMode.CLAMP));
+            p.setShader(new LinearGradient(stripL, 0, stripL + 40, 0, day ? 0xFFF0F5FA : 0xFF161D2A, day ? 0x00F0F5FA : 0x00161D2A, Shader.TileMode.CLAMP));
             c.drawRect(stripL, BAR_TOP - 2, stripL + 40, BAR_TOP + BAR_H + 2, p);
             p.setShader(null);
         }
         if (listScroll > 1) {
             p.reset();
-            p.setShader(new LinearGradient(right - 30, 0, right + 4, 0, 0x00161D2A, 0xFF161D2A, Shader.TileMode.CLAMP));
+            p.setShader(new LinearGradient(right - 30, 0, right + 4, 0, day ? 0x00F0F5FA : 0x00161D2A, day ? 0xFFF0F5FA : 0xFF161D2A, Shader.TileMode.CLAMP));
             c.drawRect(right - 30, BAR_TOP - 2, right + 4, BAR_TOP + BAR_H + 2, p);
             p.setShader(null);
         }
@@ -469,7 +485,7 @@ final class BroadcastView extends View {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2f);
         p.setStrokeCap(Paint.Cap.ROUND);
-        p.setColor(0xFFE2EBF4);
+        p.setColor(k(0xFFE2EBF4));
         if (kind == 0) {
             c.drawCircle(cx, cy, 6.5f, p);
             c.drawCircle(cx, cy, 2.2f, p);
@@ -504,7 +520,7 @@ final class BroadcastView extends View {
             c.drawRoundRect(cx - 7, cy - 7, cx + 7, cy + 7, 2, 2, p);
         }
         p.setStyle(Paint.Style.FILL);
-        if (words) text(c, label, b.left + 18, cy + 6.5f, 18, fMed, 0xFFE2EBF4, Paint.Align.LEFT);
+        if (words) text(c, label, b.left + 18, cy + 6.5f, 18, fMed, k(0xFFE2EBF4), Paint.Align.LEFT);
         hits.add(new Hit(new RectF(b.left - 4, 0, b.right + 4, b.bottom + 8), run, null));
         return b.right + 10;
     }
@@ -547,8 +563,8 @@ final class BroadcastView extends View {
         // digits; rolling per changed digit
         float x = x0 + antW + gap;
         String a1 = pad(from, to.length()), b1 = to;
-        tp.setColor(0xFFF5F9FD);
-        tp.setShadowLayer(24, 0, 0, 0x2EFFFFFF);
+        tp.setColor(k(0xFFF5F9FD));
+        if (day) tp.clearShadowLayer(); else tp.setShadowLayer(24, 0, 0, 0x2EFFFFFF);
         tp.setTextAlign(Paint.Align.LEFT);
         for (int i = 0; i < b1.length(); i++) {
             char nc = b1.charAt(i), oc = i < a1.length() ? a1.charAt(i) : ' ';
@@ -568,7 +584,7 @@ final class BroadcastView extends View {
         }
         tp.clearShadowLayer();
         tp.setLetterSpacing(0);
-        text(c, unit, x + 12, base, 24, fReg, 0x99D8E4F2, Paint.Align.LEFT);
+        text(c, unit, x + 12, base, 24, fReg, k(0x99D8E4F2), Paint.Align.LEFT);
         if (!preview) hits.add(new Hit(new RectF(x0, top, x0 + total, top + box), a::askFrequency, null));
     }
 
@@ -600,7 +616,7 @@ final class BroadcastView extends View {
             String k = Platform.kind(a);
             if (!Platform.TOPWAY.equals(k))
                 text(c, "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון, ושלחו את היומן",
-                        W / 2, SIDE_Y, 20, fReg, 0xA6CDDAE8, Paint.Align.CENTER);
+                        W / 2, SIDE_Y, 20, fReg, k(0xA6CDDAE8), Paint.Align.CENTER);
         } else if (ctl.newAreaOffer != null && !ctl.scanning) {
             RectF b = pill(c, NY - 12, "אזור חדש · לסרוק?", a::confirmScan, ctl::dismissNewArea);
             groupL = b.left; groupR = b.right;
@@ -618,8 +634,8 @@ final class BroadcastView extends View {
             tp.setTextSize(20);
             float kw = tp.measureText("כנראה");
             float right = (W + gw + kw + 14) / 2f;
-            text(c, "כנראה", right, NY - 2, 20, fReg, 0x99CDDAE8, Paint.Align.RIGHT);
-            text(c, g, right - kw - 14, NY, 34, fSemi, 0xDDFFFFFF, Paint.Align.RIGHT);
+            text(c, "כנראה", right, NY - 2, 20, fReg, k(0x99CDDAE8), Paint.Align.RIGHT);
+            text(c, g, right - kw - 14, NY, 34, fSemi, k(0xDDFFFFFF), Paint.Align.RIGHT);
             p.reset();
             p.setAntiAlias(true);
             p.setColor(alpha(acc, 0.6f));
@@ -636,7 +652,7 @@ final class BroadcastView extends View {
             tp.setTextSize(36);
             String name = TextUtils.ellipsize(nm, tp, 560, TextUtils.TruncateAt.END).toString();
             float nw = tp.measureText(name);
-            text(c, name, W / 2, NY, 36, fBold, Color.WHITE, Paint.Align.CENTER);
+            text(c, name, W / 2, NY, 36, fBold, k(Color.WHITE), Paint.Align.CENTER);
             groupL = W / 2 - nw / 2; groupR = W / 2 + nw / 2;
             hits.add(new Hit(new RectF(groupL - 14, NY - 38, groupR + 14, NY + 14),
                     ctl::nextFrequencyOfCurrent, a::showFrequencies));
@@ -653,7 +669,7 @@ final class BroadcastView extends View {
             tp.setTypeface(fReg);
             tp.setTextSize(20);
             String sd = TextUtils.ellipsize(side, tp, 720, TextUtils.TruncateAt.END).toString();
-            text(c, sd, W / 2, SIDE_Y, 20, fReg, status.isEmpty() ? 0xA6CDDAE8 : AMBER, Paint.Align.CENTER);
+            text(c, sd, W / 2, SIDE_Y, 20, fReg, status.isEmpty() ? k(0xA6CDDAE8) : (day ? 0xFFB85A00 : AMBER), Paint.Align.CENTER);
         }
     }
 
@@ -673,7 +689,7 @@ final class BroadcastView extends View {
         float w = tp.measureText(label) + 44;
         RectF b = new RectF(W / 2 - w / 2, cy - 23, W / 2 + w / 2, cy + 23);
         glassBox(c, b, false);
-        text(c, label, W / 2, cy + 7, 20, fMed, 0xFFE6EEF6, Paint.Align.CENTER);
+        text(c, label, W / 2, cy + 7, 20, fMed, k(0xFFE6EEF6), Paint.Align.CENTER);
         hits.add(new Hit(b, tap, hold));
         return b;
     }
@@ -707,11 +723,11 @@ final class BroadcastView extends View {
             else if (raw % mid == 0) { h = 22; alpha = 0.7f; sw = 1.4f; }
             else { h = 12; alpha = 0.42f; sw = 1.1f; }
             p.reset();
-            p.setColor(alpha(0xFFE8F0FA, alpha * edge));
+            p.setColor(alpha(k(0xFFE8F0FA), alpha * edge));
             c.drawRect(x - sw / 2, base - h, x + sw / 2, base, p);
             if (raw % lab == 0)
                 text(c, am ? String.valueOf(raw) : String.valueOf(raw / 100), x, base + 26, 20, fMed,
-                        alpha(0xFFDCE6F2, 0.85f * edge), Paint.Align.CENTER);
+                        alpha(k(0xFFDCE6F2), 0.85f * edge), Paint.Align.CENTER);
         }
         c.restore();
         // needle: soft pool of light, amber flare, glowing core
@@ -721,7 +737,7 @@ final class BroadcastView extends View {
         float needleTop = SC_TOP + 34;
         p.reset();
         p.setAntiAlias(true);
-        p.setShader(new LinearGradient(0, needleTop, 0, base + 4, new int[]{Color.WHITE, Color.WHITE, hue, AMBER},
+        p.setShader(new LinearGradient(0, needleTop, 0, base + 4, new int[]{day ? acc : Color.WHITE, day ? acc : Color.WHITE, hue, AMBER},
                 new float[]{0f, 0.4f, 0.75f, 1f}, Shader.TileMode.CLAMP));
         p.setShadowLayer(14, 0, 0, hue);
         c.drawRoundRect(cx - 2f, needleTop, cx + 2f, base + 4, 2f, 2f, p);
@@ -730,7 +746,7 @@ final class BroadcastView extends View {
         // value above the needle
         int shown = dragPreview > 0 ? dragPreview : shownFreq;
         tp.setShadowLayer(14, 0, 0, hue);
-        text(c, shown > 0 ? RadioCore.formatFreq(shown) : "", cx, SC_TOP + 24, 30, fSemi, Color.WHITE, Paint.Align.CENTER);
+        text(c, shown > 0 ? RadioCore.formatFreq(shown) : "", cx, SC_TOP + 24, 30, fSemi, k(Color.WHITE), Paint.Align.CENTER);
         tp.clearShadowLayer();
     }
 
@@ -742,7 +758,9 @@ final class BroadcastView extends View {
     }
 
     private void blade(Canvas c, Bitmap b, float x, float w, Runnable r) {
-        if (b != null) {
+        if (day) {
+            dayBlade(c, b, x, w);
+        } else if (b != null) {
             p.reset();
             p.setFilterBitmap(true);
             p.setAntiAlias(true);
@@ -750,6 +768,64 @@ final class BroadcastView extends View {
             c.drawBitmap(b, null, d, p);
         }
         hits.add(new Hit(new RectF(x - 6, BLADE_TOP - 6, x + w + 6, BLADE_TOP + BLADE_H + 6), r, null));
+    }
+
+    /** Day: a light glass blade with the arrows drawn on it. */
+    private void dayBlade(Canvas c, Bitmap b, float x, float w) {
+        RectF d = new RectF(x, BLADE_TOP, x + w, BLADE_TOP + BLADE_H);
+        p.reset();
+        p.setAntiAlias(true);
+        p.setShadowLayer(10, 0, 5, 0x29284670);
+        p.setShader(new LinearGradient(0, d.top, 0, d.bottom, 0xFFFFFFFF, 0xFFE4ECF4, Shader.TileMode.CLAMP));
+        c.drawRoundRect(d, 14, 14, p);
+        p.clearShadowLayer();
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f);
+        p.setColor(0x33284670);
+        c.drawRoundRect(d, 14, 14, p);
+        // the arrows: two for seek, one for step, pointing outwards
+        boolean left = x < W / 2, seek = b == seekL || b == seekR;
+        p.setStrokeWidth(3f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setColor(0xFF1D3550);
+        float cx = d.centerX(), cy = d.centerY(), hh = 11, dx = left ? -7 : 7;
+        android.graphics.Path a1 = new android.graphics.Path();
+        for (int i = 0; i < (seek ? 2 : 1); i++) {
+            float ox = seek ? (i == 0 ? -7 : 7) : 0;
+            a1.moveTo(cx + ox - dx / 2, cy - hh);
+            a1.lineTo(cx + ox + dx, cy);
+            a1.lineTo(cx + ox - dx / 2, cy + hh);
+        }
+        c.drawPath(a1, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** Day: a light, slanted glass button; lit = accent rim and a soft glow, faint = a thin rim. */
+    private void dayButton(Canvas c, float x, float on, boolean faint, int h, boolean empty) {
+        float slant = BH * 0.2f;
+        android.graphics.Path b = new android.graphics.Path();
+        b.moveTo(x + slant, BTOP);
+        b.lineTo(x + BW, BTOP);
+        b.lineTo(x + BW - slant, BTOP + BH);
+        b.lineTo(x, BTOP + BH);
+        b.close();
+        p.reset();
+        p.setAntiAlias(true);
+        p.setPathEffect(new android.graphics.CornerPathEffect(12));
+        p.setShadowLayer(on > 0.01f ? 16 * on + 6 : 8, 0, on > 0.01f ? 0 : 5, on > 0.01f ? alpha(dayAccent(h), 0.45f * on) : 0x24284670);
+        p.setShader(new LinearGradient(0, BTOP, 0, BTOP + BH, empty ? 0x99FFFFFF : 0xFFFFFFFF, empty ? 0x80EEF3F8 : 0xFFEAF0F6, Shader.TileMode.CLAMP));
+        c.drawPath(b, p);
+        p.clearShadowLayer();
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        float rim = Math.max(on, faint ? 0.45f : 0f);
+        p.setStrokeWidth(rim > 0.01f ? 2.2f : 1.2f);
+        p.setColor(rim > 0.01f ? alpha(dayAccent(h), Math.max(0.35f, rim)) : 0x33284670);
+        c.drawPath(b, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setPathEffect(null);
     }
 
     private void drawPresets(Canvas c, long now, float t, Store.Station cur, int hue) {
@@ -777,6 +853,9 @@ final class BroadcastView extends View {
             boolean faint = isCur && !chosen;
             int h = st != null && store.stationColors ? (st.colorValue() | 0xFF000000) : acc;
 
+            if (day) {
+                dayButton(c, x, on, faint, h, st == null);
+            } else {
             // light under the button
             glow(c, x + BW / 2, BTOP + BH + 6, BW / 2 - 14, 10, alpha(on > 0.01f ? AMBER : h, 0.18f + 0.6f * on));
             if (on > 0.01f) glow(c, x + BW / 2, BTOP + BH + 6, BW / 2 - 30, 8, alpha(h, 0.7f * on));
@@ -802,12 +881,13 @@ final class BroadcastView extends View {
                 c.drawBitmap(btnA, null, r, p);
                 p.setColorFilter(null);
             }
+            }
 
             // contents: number on the right, name and frequency beside it
             float slant = BH * 0.2f;
             float rx = x + BW - 18 * fs - slant / 2, cy = BTOP + BH / 2;
             if (st == null) {
-                text(c, "+", x + BW / 2, cy + 14 * fs, 40 * fs, fLight, 0x99D6E2F0, Paint.Align.CENTER);
+                text(c, "+", x + BW / 2, cy + 14 * fs, 40 * fs, fLight, k(0x99D6E2F0), Paint.Align.CENTER);
             } else {
                 boolean lit = on > 0.5f;
                 String num = String.valueOf(slot + 1);
@@ -815,21 +895,21 @@ final class BroadcastView extends View {
                 tp.setTextSize(46 * fs);
                 float numW = tp.measureText(num);
                 tp.setShadowLayer(lit ? 14 : 0.01f, 0, 0, lit ? h : 0);
-                text(c, num, rx, cy + 16 * fs, 46 * fs, fLight, lit ? Color.WHITE : 0xD9E8F0F8, Paint.Align.RIGHT);
+                text(c, num, rx, cy + 16 * fs, 46 * fs, fLight, lit ? k(Color.WHITE) : k(0xD9E8F0F8), Paint.Align.RIGHT);
                 tp.clearShadowLayer();
                 float tr = rx - numW - 14 * fs;
                 float maxW = tr - (x + 16 * fs + slant / 2);
                 tp.setTypeface(fSemi);
                 tp.setTextSize(24 * fs);
                 String nm = TextUtils.ellipsize(st.label(), tp, maxW, TextUtils.TruncateAt.END).toString();
-                text(c, nm, tr, cy - 4 * fs, 24 * fs, fSemi, Color.WHITE, Paint.Align.RIGHT);
+                text(c, nm, tr, cy - 4 * fs, 24 * fs, fSemi, k(Color.WHITE), Paint.Align.RIGHT);
                 int raw = isCur && core.freq > 0 ? core.freq : st.bestFreq();
                 String fq = RadioCore.formatFreq(raw);
                 tp.setTypeface(fMed);
                 tp.setTextSize(19 * fs);
                 float fw = tp.measureText(fq);
                 float ly = cy + 24 * fs;
-                text(c, fq, tr, ly, 19 * fs, fMed, lit ? Color.WHITE : 0xCCE0E9F3, Paint.Align.RIGHT);
+                text(c, fq, tr, ly, 19 * fs, fMed, lit ? k(Color.WHITE) : k(0xCCE0E9F3), Paint.Align.RIGHT);
                 float px = tr - fw - 10 * fs;
                 // more frequencies of the same station: "+2"
                 if (st.freqs.size() > 1) {
@@ -838,7 +918,7 @@ final class BroadcastView extends View {
                     tp.setTextSize(16 * fs);
                     float mw = tp.measureText(more);
                     if (px - mw - 30 * fs > x + slant / 2 + 6) {
-                        text(c, more, px, ly, 16 * fs, fReg, lit ? alpha(h, 1f) : 0x99D6E2F0, Paint.Align.RIGHT);
+                        text(c, more, px, ly, 16 * fs, fReg, lit ? alpha(day ? dayAccent(h) : h, 1f) : k(0x99D6E2F0), Paint.Align.RIGHT);
                         px -= mw + 10 * fs;
                     }
                 }
@@ -851,7 +931,7 @@ final class BroadcastView extends View {
                     p.reset();
                     p.setAntiAlias(true);
                     boolean on3 = b < bars;
-                    p.setColor(on3 ? (lit ? h : 0xD9E4EDF6) : 0x38FFFFFF);
+                    p.setColor(on3 ? (lit ? (day ? dayAccent(h) : h) : k(0xD9E4EDF6)) : k(0x38FFFFFF));
                     c.drawRoundRect(px - ws[b] * fs, ly - 6 * fs, px, ly - 1 * fs, 2, 2, p);
                     px -= (ws[b] + 3) * fs;
                 }
@@ -876,7 +956,7 @@ final class BroadcastView extends View {
             float tw = 260, tx = W / 2 - tw / 2, ty = BTOP + BH + 40;
             p.reset();
             p.setAntiAlias(true);
-            p.setColor(0x24D6E2F0);
+            p.setColor(k(0x24D6E2F0));
             c.drawRoundRect(tx, ty, tx + tw, ty + 4, 2, 2, p);
             float thumb = Math.max(36, tw * visible / (float) n);
             // RTL: the first buttons are on the right, so the thumb starts on the right
@@ -1004,6 +1084,9 @@ final class BroadcastView extends View {
     }
 
     // ------------------------------------------------------------ helpers
+    /** A light ink of the night screen, as dark ink of the same strength in the day. */
+    private int k(int c) { return day ? (c & 0xFF000000) | 0x0F1B2A : c; }
+
     private void text(Canvas c, String s, float x, float y, float size, Typeface f, int color, Paint.Align al) {
         if (s == null || s.isEmpty()) return;
         tp.setTypeface(f);
