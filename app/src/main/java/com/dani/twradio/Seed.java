@@ -71,6 +71,34 @@ public final class Seed {
         pi(0x42E6, 91.3);                     // כאן קול המוזיקה
     }
 
+    /** Station names of the map → their station code, so "כנראה כאן מורשת" finds the station
+     *  learned as "MORESH@J" (code 42EA) even on a frequency the code table does not list. */
+    private static final Map<String, Integer> NAME_PI = new HashMap<>();
+
+    static {
+        NAME_PI.put("קול ברמה", 0x4416);
+        NAME_PI.put("קול חי", 0x4414);
+        NAME_PI.put("רדיו קול חי", 0x4414);
+        NAME_PI.put("גלי ישראל", 0x441C);
+        NAME_PI.put("רדיו ירושלים", 0x441A);
+        NAME_PI.put("eco99fm", 0x430B);
+        NAME_PI.put("גלי צה\"ל", 0x42E8);
+        NAME_PI.put("גלגלצ", 0x42E9);
+        NAME_PI.put("כאן תרבות", 0x42E1);
+        NAME_PI.put("כאן ב", 0x42E2);
+        NAME_PI.put("כאן גימל", 0x42E3);
+        NAME_PI.put("כאן 88", 0x42E5);
+        NAME_PI.put("כאן מכאן", 0x42E4);
+        NAME_PI.put("כאן מורשת", 0x42EA);
+        NAME_PI.put("כאן קול המוזיקה", 0x42E6);
+    }
+
+    /** The station code of a name on the map, or 0. */
+    public static int piOfName(String name) {
+        Integer p = name == null ? null : NAME_PI.get(name);
+        return p == null ? 0 : p;
+    }
+
     /** The station code usually on this frequency, or 0. */
     public static int pi(int raw) {
         Integer p = PI.get(Store.snap(raw));

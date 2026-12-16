@@ -430,6 +430,7 @@ public final class Controller implements RadioCore.Listener {
         if (cur != null && (cur.hasRds() || !cur.customName.isEmpty())) return;   // already someone's
         int code = Seed.pi(raw);
         String guess = Seed.guess(raw);
+        if (code == 0 && guess != null) code = Seed.piOfName(guess);   // by the name's code
         Store.Station target = code != 0 ? store.byPi(code) : null;
         if (target == null && guess != null)
             for (Store.Station s : store.stations.values())
@@ -459,7 +460,7 @@ public final class Controller implements RadioCore.Listener {
         if (SystemClock.elapsedRealtime() - core.lastFreqChange < 15000) return false;
         if (unnamedDismissed.contains(core.freq)) return false;
         Store.Station st = currentStation();
-        if (st != null && st.hasRds()) return false;
+        if (st != null && (st.hasRds() || !st.customName.isEmpty())) return false;
         // known code for this frequency and that station is known: join it without asking
         Store.Station known = Seed.pi(core.freq) != 0 ? store.byPi(Seed.pi(core.freq)) : null;
         if (known != null) {
