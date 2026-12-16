@@ -38,27 +38,161 @@ import java.util.Map;
 final class Glass {
     private Glass() { }
 
-    static final int INK = 0xFFF2F6FA, DIM = 0xFF9AA6B6, FAINT = 0xFF5F6B7A;
-    static final int CYAN = 0xFF38E1FF, AMBER = 0xFFFF9A3C, VIOLET = 0xFFA64BFF;
-    static final int RIM = 0x40AFCDEB, RIM_HI = 0x73D2E6FF;
-    static final int FACE_TOP = 0xFF222C39, FACE_BOTTOM = 0xFF121921;
+    // ------------------------------------------------------------ the skin
+    // The colours below follow the chosen theme (set by apply()): every pop-up, the
+    // settings, the station list and the other screens take the look of the theme,
+    // so "רטרו" is wood and cream everywhere, "LCD" grey with a green display, etc.
+    static int INK = 0xFFF2F6FA, DIM = 0xFF9AA6B6, FAINT = 0xFF5F6B7A, SOFT = 0xFFD6E2F0;
+    static int CYAN = 0xFF38E1FF;                 // the accent of the moment
+    static int ACC_INK = 0xFF04121F;              // text on a solid accent
+    static final int AMBER = 0xFFFF9A3C, VIOLET = 0xFFA64BFF;
+    static int RIM = 0x40AFCDEB, RIM_HI = 0x73D2E6FF;
+    static int FACE_TOP = 0xFF222C39, FACE_BOTTOM = 0xFF121921;
+    static int LINE = 0x1AFFFFFF, WASH = 0x14FFFFFF;
+
+    /** What a theme looks like around the main screen. */
+    static final class Skin {
+        String id = Theme.BROADCAST;
+        boolean dark = true, sheen = true, plex = true;
+        int bg0, bg1, room = 0;          // room: 0 plain, 1 broadcast lights, 2 wood grain, 3 radial, 4 warm glow
+        int shadow = 0;                  // a hard drop shadow under panels (transistor, LCD)
+        float radius = 1f;               // scales every corner
+        String family = "plex", titleFamily = null;
+        int grain0, grain1;
+    }
+
+    static Skin skin = new Skin();
+    private static int userAccent = 0xFF38E1FF;
+
+    /** Takes the look of the theme the user chose (and day or night). */
+    static synchronized void apply(Store st) {
+        if (st == null) return;
+        String id = st.theme == null ? Theme.BROADCAST : st.theme;
+        boolean night = Theme.isNight(st);
+        if (Theme.byId(id).id.equals(Theme.BROADCAST)) id = Theme.BROADCAST;
+        userAccent = st.accentColor | 0xFF000000;
+        Skin k = new Skin();
+        k.id = id;
+        if (Theme.BROADCAST.equals(id)) broadcast(k, night);
+        else classic(k, Theme.byId(id).id, night);
+        skin = k;
+        faces.clear();
+    }
+
+    private static void colours(int ink, int dim, int acc, int accInk, int face0, int face1, int rim, int rimHi) {
+        INK = ink; DIM = dim; CYAN = acc; ACC_INK = accInk;
+        FACE_TOP = face0; FACE_BOTTOM = face1; RIM = rim; RIM_HI = rimHi;
+        boolean dark = Color.luminance(face1) < 0.4f;
+        FAINT = mix(dim, face1, 0.45f);
+        SOFT = mix(ink, dim, 0.35f);
+        LINE = dark ? 0x1AFFFFFF : 0x1F000000;
+        WASH = dark ? 0x14FFFFFF : 0x0D000000;
+    }
+
+    private static void broadcast(Skin k, boolean night) {
+        k.plex = true; k.family = "plex"; k.sheen = true; k.room = 1;
+        if (night) {
+            k.dark = true; k.bg0 = 0xFF1A2230; k.bg1 = 0xFF090D14;
+            colours(0xFFF2F6FA, 0xFF9AA6B6, userAccent, 0xFF04121F, 0xFF222C39, 0xFF121921, 0x40AFCDEB, 0x73D2E6FF);
+        } else {
+            k.dark = false; k.bg0 = 0xFFF1F4F8; k.bg1 = 0xFFDCE3EC;
+            int acc = Color.luminance(userAccent) > 0.5f ? darker(userAccent, 0.62f) : userAccent;
+            colours(0xFF121826, 0xFF56607A, acc, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFEEF2F7, 0x33203040, 0x66FFFFFF);
+        }
+    }
+
+    private static void classic(Skin k, String id, boolean night) {
+        ClassicView.Pal p = ClassicView.Pal.of(id, night);
+        k.plex = false; k.sheen = false; k.family = "heebo"; k.room = 0;
+        k.bg0 = p.bg0; k.bg1 = p.bg1;
+        k.dark = Color.luminance(p.bg1) < 0.4f;
+        int ink = p.ink, dim = p.dim, acc = p.acc;
+        int face0, face1, rim;
+        switch (id) {
+            case Theme.FUTURE_ID:
+                k.room = 3; k.sheen = true; k.radius = 1.3f; k.family = "heebo";
+                face0 = k.dark ? 0xE6201E46 : 0xF2FFFFFF; face1 = k.dark ? 0xE6121230 : 0xE6EEECFC; rim = p.chipLine;
+                break;
+            case Theme.RETRO:
+                k.room = 2; k.radius = 0.6f; k.family = "frankruhl"; k.titleFamily = "suezone";
+                k.grain0 = p.grainA; k.grain1 = p.grainB;
+                // cream cards on the wood, dark brown writing; at night dark brown cards, cream writing
+                face0 = night ? 0xFF3B2410 : p.cream; face1 = night ? 0xFF2A190C : mix(p.cream, p.chip, 0.6f);
+                rim = p.brassLine; ink = night ? p.ink : 0xFF2A170A; dim = night ? p.dim : 0xFF6A4A20;
+                acc = night ? p.brass : p.red;
+                k.dark = night;
+                break;
+            case Theme.TUBES:
+                k.room = 4; k.sheen = true; k.radius = 0.9f;
+                face0 = p.keyOn; face1 = p.key; rim = p.chipLine;
+                break;
+            case Theme.LCD:
+                k.radius = 0.5f; k.shadow = p.keyShadow;
+                face0 = p.key; face1 = mix(p.key, p.keyOn, 0.5f); rim = p.brassLine;
+                acc = p.lcd0;
+                break;
+            case Theme.TRANSISTOR:
+                k.radius = 1.5f; k.family = "rubik"; k.shadow = p.keyShadow;
+                face0 = p.key; face1 = p.card; rim = p.cardLine;
+                break;
+            case Theme.FLAP:
+                k.radius = 0.5f;
+                face0 = p.panel; face1 = p.panel; rim = p.panelLine;
+                break;
+            default:   // חדיש
+                k.sheen = k.dark; k.radius = 1.15f;
+                face0 = p.chip; face1 = p.key; rim = k.dark ? 0x26FFFFFF : 0x1F14284F;
+                if (!k.dark) k.shadow = 0x1A142850;
+        }
+        if (rim == 0) rim = k.dark ? 0x33FFFFFF : 0x29000000;
+        int accInk = Color.luminance(acc) > 0.5f ? (k.dark ? mix(face1, 0xFF000000, 0.4f) : 0xFF1A1A1A) : 0xFFFFFFFF;
+        if (Theme.LCD.equals(id)) accInk = p.lcdInk;
+        int rimHi = k.dark ? mix(rim, 0xFFFFFFFF, 0.25f) : rim;
+        colours(ink, dim, acc, accInk, face0, face1, rim, rimHi);
+    }
+
+    static int mix(int a, int b, float t) {
+        int aa = Color.alpha(a), ra = Color.red(a), ga = Color.green(a), ba = Color.blue(a);
+        return Color.argb(Math.round(aa + (Color.alpha(b) - aa) * t), Math.round(ra + (Color.red(b) - ra) * t),
+                Math.round(ga + (Color.green(b) - ga) * t), Math.round(ba + (Color.blue(b) - ba) * t));
+    }
+
+    static int darker(int c, float f) {
+        return Color.argb(Color.alpha(c), (int) (Color.red(c) * f), (int) (Color.green(c) * f), (int) (Color.blue(c) * f));
+    }
 
     private static final Map<String, Typeface> faces = new HashMap<>();
 
-    /** IBM Plex Sans Hebrew: extralight, light, regular, medium, semibold, bold. */
+    /** The theme's face at a weight: extralight, light, regular, medium, semibold, bold.
+     *  "שידור" uses IBM Plex Sans Hebrew; the others their own (Heebo, Frank Ruhl, Rubik). */
     static synchronized Typeface font(Context c, String weight) {
         Typeface t = faces.get(weight);
         if (t != null) return t;
-        try {
-            t = Typeface.createFromAsset(c.getAssets(), "fonts/plexhe_" + weight + ".ttf");
-        } catch (Exception e) {
-            t = weight.equals("semibold") || weight.equals("bold") ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT;
+        if (skin.plex) {
+            try {
+                t = Typeface.createFromAsset(c.getAssets(), "fonts/plexhe_" + weight + ".ttf");
+            } catch (Exception e) {
+                t = weight.equals("semibold") || weight.equals("bold") ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT;
+            }
+        } else {
+            int w;
+            switch (weight) {
+                case "extralight": w = 200; break;
+                case "light": w = 300; break;
+                case "medium": w = 500; break;
+                case "semibold": w = 700; break;
+                case "bold": w = 800; break;
+                default: w = 400;
+            }
+            String fam = skin.titleFamily != null && "bold".equals(weight) ? skin.titleFamily : skin.family;
+            t = Fonts.get(fam, w);
         }
         faces.put(weight, t);
         return t;
     }
 
-    static int accent(Store st) { return st == null ? CYAN : st.accentColor; }
+    /** The accent: the user's colour in "שידור", the theme's own in the others. */
+    static int accent(Store st) { return CYAN; }
 
     static int dp(Context c, float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()));
@@ -78,23 +212,40 @@ final class Glass {
         @Override public void draw(Canvas c) {
             r.set(getBounds());
             float h = r.height();
+            float rad = radius * skin.radius;
+            if (skin.shadow != 0) {
+                // a hard shadow under the key, like a real button
+                p.setShader(null);
+                p.setColor(skin.shadow);
+                r.top += rim * 2;
+                c.drawRoundRect(r, rad, rad, p);
+                r.top -= rim * 2;
+                r.bottom -= rim * 2;
+            }
             // rim: light at the top, fading
             p.setShader(new LinearGradient(0, r.top, 0, r.bottom,
-                    new int[]{RIM_HI, RIM, 0x1FAFCDEB}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRoundRect(r, radius, radius, p);
+                    new int[]{RIM_HI, RIM, mix(RIM, 0, 0.5f)}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRoundRect(r, rad, rad, p);
             r.inset(rim, rim);
-            p.setShader(new LinearGradient(0, r.top, 0, r.bottom,
-                    pressed ? new int[]{0xFF2C3A4B, 0xFF18212C} : new int[]{FACE_TOP, FACE_BOTTOM}, null, Shader.TileMode.CLAMP));
-            c.drawRoundRect(r, radius - rim, radius - rim, p);
-            // top inner sheen
-            p.setShader(new LinearGradient(0, r.top, 0, r.top + Math.min(h * 0.5f, radius * 2.5f),
-                    0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            c.drawRoundRect(r, radius - rim, radius - rim, p);
+            int f0 = FACE_TOP, f1 = FACE_BOTTOM;
+            if (pressed) {
+                int towards = skin.dark ? 0xFFFFFFFF : 0xFF000000;
+                f0 = mix(f0, towards, 0.08f);
+                f1 = mix(f1, towards, 0.08f);
+            }
+            p.setShader(new LinearGradient(0, r.top, 0, r.bottom, f0, f1, Shader.TileMode.CLAMP));
+            c.drawRoundRect(r, Math.max(0, rad - rim), Math.max(0, rad - rim), p);
+            if (skin.sheen) {
+                // top inner sheen
+                p.setShader(new LinearGradient(0, r.top, 0, r.top + Math.min(h * 0.5f, rad * 2.5f + 1),
+                        skin.dark ? 0x14FFFFFF : 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                c.drawRoundRect(r, Math.max(0, rad - rim), Math.max(0, rad - rim), p);
+            }
             p.setShader(null);
             if (glow != 0) {
                 float w = r.width() * 0.5f;
                 p.setColor(glow);
-                p.setShadowLayer(radius * 0.6f, 0, 0, glow);
+                if (skin.dark) p.setShadowLayer(Math.max(4, rad * 0.6f), 0, 0, glow);
                 c.drawRoundRect(r.centerX() - w / 2, r.bottom - rim * 1.5f, r.centerX() + w / 2, r.bottom, rim, rim, p);
                 p.clearShadowLayer();
             }
@@ -123,24 +274,52 @@ final class Glass {
     /** A selected tab / chip: filled with a little accent, accent rim. */
     static Drawable chip(Context c, int accent, boolean on) {
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(c, 12));
-        g.setColor(on ? (accent & 0x00FFFFFF) | 0x26000000 : 0x0AFFFFFF);
+        g.setCornerRadius(dp(c, 12) * skin.radius);
+        g.setColor(on ? (accent & 0x00FFFFFF) | (skin.dark ? 0x26000000 : 0x1F000000) : WASH);
         g.setStroke(Math.max(1, dp(c, 1)), on ? accent : RIM);
         return g;
     }
 
-    /** Full-screen background: the broadcast room, still (dark gradient, amber and violet light). */
+    /** Full-screen background in the theme's own room: broadcast light, wood, a radial glow … */
     static final class Room extends Drawable {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         int accent = CYAN;
         @Override public void draw(Canvas c) {
             float w = getBounds().width(), h = getBounds().height();
-            p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            Skin k = skin;
+            if (k.room == 2) {   // wood with grain
+                p.setShader(null);
+                p.setColor(k.bg0);
+                c.drawRect(getBounds(), p);
+                float step = Math.max(6, w / 140f);
+                p.setColor(k.grain0);
+                for (float x = 0; x < w; x += step) c.drawRect(x, 0, x + step / 4.5f, h, p);
+                p.setColor(k.grain1);
+                for (float x = 0; x < w; x += step * 2.6f) c.drawRect(x, 0, x + Math.max(1, step / 9f), h, p);
+                return;
+            }
+            if (k.room == 3) {
+                p.setShader(new RadialGradient(w / 2f, h * 0.3f, Math.max(w, h) * 0.75f,
+                        new int[]{k.bg0, mix(k.bg0, k.bg1, 0.6f), k.bg1}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(getBounds(), p);
+                p.setShader(null);
+                return;
+            }
+            if (k.room == 1 && k.dark) {
+                p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xFF1A2230, 0xFF111824, 0xFF090D14},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            } else {
+                p.setShader(new LinearGradient(0, 0, 0, h, k.bg0, k.bg1, Shader.TileMode.CLAMP));
+            }
             c.drawRect(getBounds(), p);
-            light(c, w * 0.1f, h * 0.45f, w * 0.3f, (AMBER & 0xFFFFFF) | 0x33000000);
-            light(c, w * 0.92f, h * 0.35f, w * 0.32f, (VIOLET & 0xFFFFFF) | 0x33000000);
-            light(c, w * 0.5f, h * 0.05f, w * 0.4f, (accent & 0xFFFFFF) | 0x1A000000);
+            if (k.room == 1) {
+                int a = k.dark ? 0x33000000 : 0x1F000000;
+                light(c, w * 0.1f, h * 0.45f, w * 0.3f, (AMBER & 0xFFFFFF) | a);
+                light(c, w * 0.92f, h * 0.35f, w * 0.32f, (VIOLET & 0xFFFFFF) | a);
+                light(c, w * 0.5f, h * 0.05f, w * 0.4f, (accent & 0xFFFFFF) | 0x1A000000);
+            } else if (k.room == 4) {
+                light(c, w * 0.5f, h * 0.15f, w * 0.5f, (CYAN & 0xFFFFFF) | 0x1F000000);
+            }
             p.setShader(null);
         }
         private void light(Canvas c, float x, float y, float r, int col) {
@@ -154,7 +333,7 @@ final class Glass {
 
     static Drawable screenBackground(Store st) {
         Room r = new Room();
-        r.accent = accent(st);
+        r.accent = CYAN;
         return r;
     }
 
@@ -179,14 +358,16 @@ final class Glass {
             if (!(t.getTag() instanceof String && "keep".equals(t.getTag())))
                 t.setTypeface(font(c, bold ? "semibold" : "regular"));
             int col = t.getCurrentTextColor();
-            if (Color.luminance(col) < 0.35f && Color.alpha(col) > 0) t.setTextColor(INK);
+            float lum = Color.luminance(col);
+            // text the system coloured for the other kind of background becomes the theme's ink
+            if (Color.alpha(col) > 0 && (skin.dark ? lum < 0.35f : lum > 0.65f)) t.setTextColor(INK);
             if (v instanceof EditText) {
                 EditText e = (EditText) v;
                 e.setTextColor(INK);
                 e.setHintTextColor(FAINT);
                 GradientDrawable g = new GradientDrawable();
-                g.setCornerRadius(dp(c, 10));
-                g.setColor(0x14FFFFFF);
+                g.setCornerRadius(dp(c, 10) * skin.radius);
+                g.setColor(WASH);
                 g.setStroke(Math.max(1, dp(c, 1)), RIM);
                 e.setBackground(g);
                 int p = dp(c, 12);
@@ -203,7 +384,10 @@ final class Glass {
     /** Every pop-up: the AlertDialog builder, dressed in glass once it is laid out. */
     static final class Builder extends AlertDialog.Builder {
         private boolean list;
-        Builder(Context c) { super(c, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+        Builder(Context c) {
+            super(c, skin.dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                    : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
+        }
 
         /** Lists are built styled from the start (the size is right on the first layout: no
          *  rows cut off, no scroll bar) and the window is a compact column, not half the screen. */
@@ -254,7 +438,7 @@ final class Glass {
         if (w == null) return;
         final Context c = d.getContext();
         w.setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(panel(c, 22), dp(c, 6)));
-        w.setDimAmount(0.65f);
+        w.setDimAmount(skin.dark ? 0.65f : 0.45f);
         final View decor = w.getDecorView();
         decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
             boolean done;
@@ -276,12 +460,12 @@ final class Glass {
         TextView msg = root.findViewById(android.R.id.message);
         restyle(root);
         if (title != null) {
-            title.setTypeface(font(c, "semibold"));
+            title.setTypeface(font(c, "bold"));
             title.setTextColor(INK);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         }
         if (msg != null) {
-            msg.setTextColor(0xFFD6E2F0);
+            msg.setTextColor(SOFT);
             msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
             msg.setLineSpacing(dp(c, 4), 1f);
         }
@@ -311,9 +495,9 @@ final class Glass {
 
     static void dressList(final ListView lv) {
         final Context c = lv.getContext();
-        lv.setDivider(new android.graphics.drawable.ColorDrawable(0x14FFFFFF));
+        lv.setDivider(new android.graphics.drawable.ColorDrawable(LINE));
         lv.setDividerHeight(Math.max(1, dp(c, 1)));
-        lv.setSelector(new android.graphics.drawable.ColorDrawable(0x1A38E1FF));
+        lv.setSelector(new android.graphics.drawable.ColorDrawable((CYAN & 0x00FFFFFF) | 0x1F000000));
         lv.setCacheColorHint(0);
         for (int i = 0; i < lv.getChildCount(); i++) row(lv.getChildAt(i));
         lv.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {

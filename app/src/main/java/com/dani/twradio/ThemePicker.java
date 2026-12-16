@@ -23,9 +23,11 @@ final class ThemePicker {
 
     private static Bitmap broadcastShot;
     private static final java.util.Map<String, Bitmap> classicShots = new java.util.HashMap<>();
+    private static final java.util.Map<String, Bitmap> classicShots = new java.util.HashMap<>();
 
     static View grid(MainActivity a, Controller ctl, String currentId, int columns, OnPick cb) {
         broadcastShot = null;   // drawn again with today's colours
+        classicShots.clear();
         classicShots.clear();
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -46,7 +48,7 @@ final class ThemePicker {
             tile.setOrientation(LinearLayout.VERTICAL);
             Thumb th = new Thumb(a, ctl, t, on, acc);
             tile.addView(th, new LinearLayout.LayoutParams(-1, -2));
-            TextView name = Glass.text(a, t.title, 16, on ? "semibold" : "regular", on ? Glass.INK : 0xFFC9D5E2);
+            TextView name = Glass.text(a, t.title, 16, on ? "semibold" : "regular", on ? Glass.INK : Glass.SOFT);
             name.setGravity(Gravity.CENTER);
             name.setSingleLine(true);
             name.setPadding(0, Glass.dp(a, 8), 0, 0);
@@ -108,6 +110,28 @@ final class ThemePicker {
         return b;
     }
 
+    /** A classic theme's real main screen, drawn once, small (day or night as now). */
+    private static Bitmap classicShot(MainActivity a, Controller ctl, String id) {
+        Bitmap b = classicShots.get(id);
+        if (b != null) return b;
+        try {
+            ClassicView v = new ClassicView(a, ctl, id, Theme.isNight(ctl.store));
+            v.setPreview(true);
+            int w = 1256, h = 696;
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            v.layout(0, 0, w, h);
+            Bitmap big = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            v.draw(new Canvas(big));
+            b = Bitmap.createScaledBitmap(big, 480, 266, true);
+            big.recycle();
+            classicShots.put(id, b);
+        } catch (Throwable e) {
+            RadioCore.get().log("theme shot " + id + ": " + e);
+        }
+        return b;
+    }
+
     static final class Thumb extends View {
         private final MainActivity a;
         private final Controller ctl;
@@ -153,7 +177,7 @@ final class ThemePicker {
             p.setStyle(Paint.Style.STROKE);
             float sw = on ? Math.max(2, h / 45f) : Math.max(1, h / 150f);
             p.setStrokeWidth(sw);
-            p.setColor(on ? acc : 0x40AFCDEB);
+            p.setColor(on ? acc : Glass.RIM);
             if (on) p.setShadowLayer(h / 14f, 0, 0, acc);
             r.set(sw / 2, sw / 2, w - sw / 2, h - sw / 2);
             c.drawRoundRect(r, rad, rad, p);

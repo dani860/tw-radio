@@ -52,6 +52,17 @@ public final class LogExport {
             }
             return "Download/TwRadio/" + name;
         }
+        // Android 9 and older: the public Download/TwRadio when allowed (easy to find),
+        // else the app's own folder (log 2026-12-16: on a friend's unit it landed on the USB stick)
+        try {
+            File pub = new File(android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS), "TwRadio");
+            if (pub.isDirectory() || pub.mkdirs()) {
+                File f = new File(pub, name);
+                try (FileOutputStream os = new FileOutputStream(f)) { os.write(data); }
+                return "Download/TwRadio/" + name;
+            }
+        } catch (Exception ignored) { }
         File dir = new File(c.getExternalFilesDir(null), "files");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("mkdir failed");
         File f = new File(dir, name);

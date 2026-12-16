@@ -138,7 +138,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
             b.setPadding(dp(24), 0, dp(24), 0);
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(16));
-            bg.setColor(i == 0 ? (ACCENT & 0x00FFFFFF) | 0x33000000 : 0x14FFFFFF);
+            bg.setColor(i == 0 ? (ACCENT & 0x00FFFFFF) | 0x33000000 : Glass.WASH);
             if (i == 0) bg.setStroke(dp(2), ACCENT);
             b.setBackground(bg);
             b.addView(text(opts[i][0], 22, TEXT, true));
@@ -183,14 +183,16 @@ public class MainActivity extends Activity implements Controller.UiListener {
         TEXT = d.text;
         TEXT_DIM = d.dim;
         WARN = d.warn;
-        // every pop-up and secondary screen shares the glass line of theme "שידור"
-        CARD = 0x14FFFFFF;
-        CARD_HI = (Glass.accent(store) & 0x00FFFFFF) | 0x24000000;
-        ACCENT = Glass.accent(store);
+        // every pop-up and secondary screen takes the look of the chosen theme
+        Glass.apply(store);
+        BG_BOTTOM = Glass.skin.bg1;
+        CARD = Glass.WASH;
+        CARD_HI = (Glass.CYAN & 0x00FFFFFF) | 0x24000000;
+        ACCENT = Glass.CYAN;
         ACCENT2 = Glass.VIOLET;
         TEXT = Glass.INK;
         TEXT_DIM = Glass.DIM;
-        WARN = Glass.AMBER;
+        WARN = Glass.skin.dark ? Glass.AMBER : 0xFFB45A00;
     }
 
     void switchTheme(String id) {
@@ -786,7 +788,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         TextView x = null;
         if (extra != null) {
             View sep = new View(this);
-            sep.setBackgroundColor(0x33FFFFFF);
+            sep.setBackgroundColor(Glass.LINE);
             bar.addView(sep, new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(36)));
             x = Glass.text(this, extraLabel, 20, "semibold", Glass.INK);
             x.setGravity(Gravity.CENTER);
@@ -832,7 +834,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 row.setPadding(dp(20), 0, dp(20), 0);
                 GradientDrawable bg = new GradientDrawable();
                 bg.setCornerRadius(dp(16));
-                bg.setColor(on ? (ACCENT & 0x00FFFFFF) | 0x33000000 : 0x14FFFFFF);
+                bg.setColor(on ? (ACCENT & 0x00FFFFFF) | 0x33000000 : Glass.WASH);
                 if (on) bg.setStroke(dp(2), ACCENT);
                 row.setBackground(bg);
                 TextView fq = text(RadioCore.formatFreq(f.raw), 34, TEXT, true);

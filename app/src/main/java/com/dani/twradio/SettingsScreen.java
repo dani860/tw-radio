@@ -30,7 +30,18 @@ final class SettingsScreen {
     private Dialog dlg;
     private LinearLayout rail, list;
     private FrameLayout previewBox;
-    private BroadcastView preview;
+    private View preview;
+
+    private void previewActive(boolean on) {
+        if (preview instanceof BroadcastView) ((BroadcastView) preview).setActive(on);
+        else if (preview instanceof ClassicView) ((ClassicView) preview).setActive(on);
+    }
+
+    private void previewRender() {
+        if (preview instanceof BroadcastView) ((BroadcastView) preview).render();
+        else if (preview instanceof ClassicView) ((ClassicView) preview).render();
+        if (preview != null) preview.invalidate();
+    }
     private int tab = 0;
 
     private static final String[] TABS = {"מראה", "קליטה", "שמע", "שליטה", "נתונים", "מתקדם"};
@@ -71,7 +82,7 @@ final class SettingsScreen {
         head.addView(close, new LinearLayout.LayoutParams(-2, dp(58)));
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(84)));
         View line = new View(a);
-        line.setBackgroundColor(0x26AFCDEB);
+        line.setBackgroundColor(Glass.LINE);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
         ll.bottomMargin = dp(18);
         root.addView(line, ll);
@@ -101,7 +112,7 @@ final class SettingsScreen {
         fill();
         dlg.setContentView(root);
         dlg.setOnDismissListener(d -> {
-            if (preview != null) preview.setActive(false);
+            previewActive(false);
             a.render();
         });
         dlg.show();
@@ -125,7 +136,7 @@ final class SettingsScreen {
                 g.setColor((accent() & 0x00FFFFFF) | 0x24000000);
                 t.setBackground(g);
             } else t.setBackground(null);
-            TextView n = Glass.text(a, TABS[i], 21, on ? "semibold" : "medium", on ? Glass.INK : 0xFFD6E2F0);
+            TextView n = Glass.text(a, TABS[i], 21, on ? "semibold" : "medium", on ? Glass.INK : Glass.SOFT);
             t.addView(n);
             TextView l = Glass.text(a, TAB_LINES[i], 14, "regular", on ? accent() : Glass.DIM);
             l.setPadding(0, dp(6), 0, 0);
@@ -139,7 +150,7 @@ final class SettingsScreen {
 
     private void fill() {
         list.removeAllViews();
-        if (preview != null) { preview.setActive(false); preview = null; }
+        previewActive(false); preview = null;
         switch (tab) {
             case 0: look(); break;
             case 1: reception(); break;
@@ -153,20 +164,27 @@ final class SettingsScreen {
     // ---------------------------------------------------------------- tabs
     private void look() {
         boolean broadcast = Theme.BROADCAST.equals(T.id);
-        if (broadcast) {
+        {
             // a live copy of the main screen, so each change shows at once
             previewBox = new FrameLayout(a);
             previewBox.setBackground(Glass.panel(a, 18));
             previewBox.setPadding(dp(2), dp(2), dp(2), dp(2));
-            preview = new BroadcastView(a, ctl);
-            preview.setPreview(true);
+            if (broadcast) {
+                BroadcastView bv = new BroadcastView(a, ctl);
+                bv.setPreview(true);
+                preview = bv;
+            } else {
+                ClassicView cv = new ClassicView(a, ctl, T.id, Theme.isNight(store));
+                cv.setPreview(true);
+                preview = cv;
+            }
             previewBox.addView(preview, new FrameLayout.LayoutParams(-1, -1));
             previewBox.setClipToOutline(true);
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, dp(250));
             pl.bottomMargin = dp(14);
             list.addView(previewBox, pl);
-            preview.render();
-            preview.setActive(true);
+            previewRender();
+            previewActive(true);
         }
         header("ערכת נושא");
         list.addView(ThemePicker.grid(a, ctl, T.id, 4, t -> {
@@ -194,7 +212,7 @@ final class SettingsScreen {
             choice("עוצמת הזוהר", "כמה אור יש מסביב לכפתורים ולמחוג", new String[]{"עדין", "רגיל", "חזק"},
                     store.glowLevel, v -> { store.glowLevel = v; changed(); });
             choice("תנועה", "האור שזז ברקע והמסגרת המשנה צבע", new String[]{"מלאה", "עדינה", "בלי תנועה"},
-                    store.motion, v -> { store.motion = v; changed(); if (preview != null) preview.setActive(true); });
+                    store.motion, v -> { store.motion = v; changed(); previewActive(true); });
             toggle("כיתוב על כפתורי הפס העליון", "\"הגדרות\", \"תחנות\", \"סריקה\" ליד הסמלים", store.iconLabels,
                     on -> { store.iconLabels = on; changed(); });
             toggle("כפתורי תחנות גדולים יותר", "4 כפתורים במסך במקום 5, קל יותר ללחוץ בנסיעה", store.bigButtons,
@@ -268,7 +286,8 @@ final class SettingsScreen {
 
     private void changed() {
         store.save();
-        if (preview != null) { preview.render(); preview.invalidate(); }
+        Glass.apply(store);
+        previewRender();
     }
 
     // ---------------------------------------------------------------- rows
@@ -296,7 +315,7 @@ final class SettingsScreen {
 
     private void divider() {
         View d = new View(a);
-        d.setBackgroundColor(0x1AFFFFFF);
+        d.setBackgroundColor(Glass.LINE);
         list.addView(d, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
     }
 
@@ -373,7 +392,7 @@ final class SettingsScreen {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(col);
-        g.setStroke(dp(on ? 4 : 1), on ? Glass.INK : 0x40FFFFFF);
+        g.setStroke(dp(on ? 4 : 1), on ? Glass.INK : Glass.RIM);
         return g;
     }
 
@@ -402,16 +421,16 @@ final class SettingsScreen {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), r = h / 2f;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? (accent & 0x00FFFFFF) | 0x59000000 : 0x14FFFFFF);
+            p.setColor(on ? (accent & 0x00FFFFFF) | 0x59000000 : Glass.WASH);
             c.drawRoundRect(0, 0, w, h, r, r, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(1, h / 30f));
-            p.setColor(on ? accent : 0x40AFCDEB);
+            p.setColor(on ? accent : Glass.RIM);
             c.drawRoundRect(1, 1, w - 1, h - 1, r, r, p);
             p.setStyle(Paint.Style.FILL);
             float kx = on ? w - r : r;   // the canvas is left-to-right; "on" sits on the left in Hebrew
             if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) kx = on ? r : w - r;
-            p.setColor(on ? 0xFFFFFFFF : 0xFFAAB6C4);
+            p.setColor(on ? 0xFFFFFFFF : Glass.skin.dark ? 0xFFAAB6C4 : 0xFF8A93A0);
             if (on) p.setShadowLayer(h / 4f, 0, 0, accent);
             c.drawCircle(kx, r, r - h * 0.14f, p);
             p.clearShadowLayer();

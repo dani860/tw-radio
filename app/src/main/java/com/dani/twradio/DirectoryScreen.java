@@ -85,7 +85,7 @@ final class DirectoryScreen {
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(84)));
 
         View line = new View(a);
-        line.setBackgroundColor(0x26AFCDEB);
+        line.setBackgroundColor(Glass.LINE);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
         ll.bottomMargin = dp(16);
         root.addView(line, ll);
@@ -245,9 +245,9 @@ final class DirectoryScreen {
         ch.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         ch.setPadding(dp(12), 0, dp(12), 0);
         ch.setBackground(Glass.chip(a, acc, on));
-        TextView t = Glass.text(a, RadioCore.formatFreq(f.raw), 16, on ? "semibold" : "regular", on ? Glass.INK : 0xFFD6E2F0);
+        TextView t = Glass.text(a, RadioCore.formatFreq(f.raw), 16, on ? "semibold" : "regular", on ? Glass.INK : Glass.SOFT);
         ch.addView(t, new LinearLayout.LayoutParams(-2, -2));
-        Meter m = new Meter(a, Store.bars(f), on ? acc : 0xFFE4EDF6);
+        Meter m = new Meter(a, Store.bars(f), on ? acc : Glass.SOFT);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(24), dp(16));
         ml.leftMargin = dp(8);
         ch.addView(m, ml);
@@ -262,7 +262,7 @@ final class DirectoryScreen {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), bw = w / 5f;
             for (int i = 0; i < 5; i++) {
-                p.setColor(i < bars ? color : 0x40FFFFFF);
+                p.setColor(i < bars ? color : Glass.RIM);
                 float bh = h * (0.35f + 0.13f * i);
                 c.drawRoundRect(i * bw + 1, h - bh, (i + 1) * bw - 1, h, 1.5f, 1.5f, p);
             }

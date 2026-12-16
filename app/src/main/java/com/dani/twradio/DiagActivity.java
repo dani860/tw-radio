@@ -34,6 +34,12 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Glass.apply(Store.get(this));
+        // Android 9 and older: ask to write to Download, so the log is easy to find
+        if (android.os.Build.VERSION.SDK_INT < 29 && android.os.Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7);
         core = RadioCore.get();
         if (diag == null) diag = new Diagnostics(Controller.get(this));
 

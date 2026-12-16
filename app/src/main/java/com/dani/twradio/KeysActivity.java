@@ -33,6 +33,7 @@ public class KeysActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Glass.apply(Store.get(this));
         ctl = Controller.get(this);
 
         LinearLayout root = new LinearLayout(this);
