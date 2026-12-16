@@ -23,11 +23,9 @@ final class ThemePicker {
 
     private static Bitmap broadcastShot;
     private static final java.util.Map<String, Bitmap> classicShots = new java.util.HashMap<>();
-    private static final java.util.Map<String, Bitmap> classicShots = new java.util.HashMap<>();
 
     static View grid(MainActivity a, Controller ctl, String currentId, int columns, OnPick cb) {
         broadcastShot = null;   // drawn again with today's colours
-        classicShots.clear();
         classicShots.clear();
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -102,28 +100,6 @@ final class ThemePicker {
             Bitmap big = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             v.draw(new Canvas(big));
             b = Bitmap.createScaledBitmap(big, 480, 270, true);
-            big.recycle();
-            classicShots.put(id, b);
-        } catch (Throwable e) {
-            RadioCore.get().log("theme shot " + id + ": " + e);
-        }
-        return b;
-    }
-
-    /** A classic theme's real main screen, drawn once, small (day or night as now). */
-    private static Bitmap classicShot(MainActivity a, Controller ctl, String id) {
-        Bitmap b = classicShots.get(id);
-        if (b != null) return b;
-        try {
-            ClassicView v = new ClassicView(a, ctl, id, Theme.isNight(ctl.store));
-            v.setPreview(true);
-            int w = 1256, h = 696;
-            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
-            v.layout(0, 0, w, h);
-            Bitmap big = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            v.draw(new Canvas(big));
-            b = Bitmap.createScaledBitmap(big, 480, 266, true);
             big.recycle();
             classicShots.put(id, b);
         } catch (Throwable e) {
