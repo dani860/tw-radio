@@ -14,7 +14,7 @@ android {
         // Set by the CI from the repository's variables and secret; empty = the feature is off.
         def env = { k, d -> def v = System.getenv(k); (v == null || v.trim().isEmpty()) ? d : v.trim() }
         buildConfigField "String", "RELEASES_REPO", '"' + env("RELEASES_REPO", "dani860/tw-radio-releases") + '"'
-        buildConfigField "String", "REPORTS_REPO", '"' + env("REPORTS_REPO", "") + '"'
+        buildConfigField "String", "REPORTS_REPO", '"' + env("REPORTS_REPO", "dani860/tw-radio-reports") + '"'
         // The report key may only open issues in that one private repository. Kept reversed
         // and in Base64 so it is not plain text in the file (it can still be dug out: hence its limits).
         def key = env("REPORTS_TOKEN", "")

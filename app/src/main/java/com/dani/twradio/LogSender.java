@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * "Send to the developer": the log becomes a new issue in the private reports repository,
- * through a key that may only open issues there (owned by a separate machine account).
+ * through a key of the owner that may only open issues there (a fine-grained key for that one repository).
  * A long log goes as the issue plus comments. At most one send every 3 minutes.
  */
 final class LogSender {
