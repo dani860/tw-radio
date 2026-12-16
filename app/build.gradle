@@ -10,7 +10,17 @@ android {
         def run = System.getenv("GITHUB_RUN_NUMBER")
         versionCode run ? 1000 + run.toInteger() : 17
         versionName run ? "1.1 (בנייה " + run + ")" : "1.1-dev"
+        // Where the app looks for updates, and where "send to the developer" opens a report.
+        // Set by the CI from the repository's variables and secret; empty = the feature is off.
+        def env = { k, d -> def v = System.getenv(k); (v == null || v.trim().isEmpty()) ? d : v.trim() }
+        buildConfigField "String", "RELEASES_REPO", '"' + env("RELEASES_REPO", "dani860/tw-radio-releases") + '"'
+        buildConfigField "String", "REPORTS_REPO", '"' + env("REPORTS_REPO", "") + '"'
+        // The report key may only open issues in that one private repository. Kept reversed
+        // and in Base64 so it is not plain text in the file (it can still be dug out: hence its limits).
+        def key = env("REPORTS_TOKEN", "")
+        buildConfigField "String", "REPORTS_KEY", '"' + (key.isEmpty() ? "" : key.reverse().bytes.encodeBase64().toString()) + '"'
     }
+    buildFeatures { buildConfig true }
     // Same signing key on every build, so a new APK installs over the old one
     // and keeps the stations. (A debug key: not a secret.)
     signingConfigs {

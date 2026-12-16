@@ -69,6 +69,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 sp.edit().putBoolean("welcomed", true).apply();
                 welcome();
             } else askLocation();
+            Updater.autoCheck(this);
         } catch (Exception e) {
             core.log("start: " + e);
         }
@@ -257,6 +258,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         super.onResume();
         WakeReturn.get(this).onResume(this);
         if (wizard != null) wizard.onResume();
+        Updater.onResume(this);
         if (core.simulation()) Toast.makeText(this, "מצב סימולציה: רדיו מדומה, לא אמיתי", Toast.LENGTH_SHORT).show();
         ctl.addUi(this);
         core.setForeground(true);
@@ -679,9 +681,20 @@ public class MainActivity extends Activity implements Controller.UiListener {
         t.setPadding(dp(12), dp(12), dp(12), dp(12));
         sv.addView(t);
         sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
-        new Glass.Builder(this).setTitle("יומן תקשורת עם הרדיו").setView(sv)
+        Glass.Builder b = new Glass.Builder(this);
+        b.setTitle("יומן תקשורת עם הרדיו").setView(sv)
                 .setNeutralButton("שמור לקובץ", (d, w) -> exportLog())
-                .setPositiveButton("סגור", null).show();
+                .setPositiveButton("סגור", null);
+        if (LogSender.available()) b.setNegativeButton("שלח למפתח", (d, w) -> sendLog());
+        b.show();
+    }
+
+    /** The log (with the last check, if any) goes to the developer over the internet. */
+    void sendLog() {
+        Diagnostics last = DiagActivity.diag;
+        String text = LogExport.text(this, last != null && last.startedAt > 0 ? last.report() : null);
+        toastDialog("שולח את היומן…");
+        LogSender.send(this, text, err -> toastDialog(err == null ? "היומן נשלח למפתח. תודה!" : "השליחה לא הצליחה: " + err));
     }
 
     private void exportLog() {
@@ -753,54 +766,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private static final String VERSION_URL = "https://github.com/dani860/tw-radio/releases/download/latest/version.json";
 
     /** Compares this version with the newest one on GitHub and offers the download link. */
-    void checkUpdate() {
-        final int mine;
-        int v = 0;
-        try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception ignored) { }
-        mine = v;
-        toastDialog("בודק אם יש גרסה חדשה…");
-        new Thread(() -> {
-            String result;
-            int latest = -1;
-            String name = "";
-            try {
-                java.net.HttpURLConnection con = (java.net.HttpURLConnection) new java.net.URL(VERSION_URL).openConnection();
-                con.setConnectTimeout(8000);
-                con.setReadTimeout(8000);
-                java.io.BufferedReader r = new java.io.BufferedReader(
-                        new java.io.InputStreamReader(con.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line);
-                r.close();
-                org.json.JSONObject j = new org.json.JSONObject(sb.toString());
-                latest = j.optInt("versionCode", -1);
-                name = j.optString("versionName", "");
-                result = null;
-            } catch (Exception e) {
-                result = "לא הצלחתי לבדוק (אין אינטרנט?): " + e.getMessage();
-            }
-            final String err = result;
-            final int newest = latest;
-            final String newestName = name;
-            runOnUiThread(() -> {
-                if (err != null) { toastDialog(err); return; }
-                if (newest <= mine) { toastDialog("יש לך את הגרסה האחרונה."); return; }
-                new Glass.Builder(this)
-                        .setMessage("יש גרסה חדשה: " + newestName + ". להוריד אותה עכשיו?\n"
-                                + "(אם הבנייה שלה עוד רצה, ייתכן שיורד הקובץ הקודם – נסה שוב בעוד כמה דקות.)")
-                        .setPositiveButton("הורד", (d, w) -> {
-                            try {
-                                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(APK_URL)));
-                            } catch (Exception e) {
-                                toastDialog("אין דפדפן במכשיר. הקישור:\n" + APK_URL);
-                            }
-                        })
-                        .setNegativeButton("לא עכשיו", null)
-                        .show();
-            });
-        }).start();
-    }
+    /** Compares this version with the newest one published and offers to update inside the app. */
+    void checkUpdate() { Updater.check(this, false); }
 
     private void askText(String title, String initial, final TextCb cb) {
         final EditText e = new EditText(this);

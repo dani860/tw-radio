@@ -159,15 +159,30 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
     /** Saving the log: a place the user picks, the Download folder, or sharing it. */
     private void export() {
         final String text = LogExport.text(this, diag.startedAt > 0 ? diag.report() : null);
-        String[] items = {"שמור במקום שאבחר (למשל דיסק און קי)", "שמור בתיקיית ההורדות", "שלח / שתף (וואטסאפ, מייל, בלוטות׳…)"};
+        final boolean online = LogSender.available();
+        String[] items = online
+                ? new String[]{"שלח למפתח עכשיו (דרך האינטרנט)", "שמור במקום שאבחר (למשל דיסק און קי)", "שמור בתיקיית ההורדות", "שלח / שתף (וואטסאפ, מייל, בלוטות׳…)"}
+                : new String[]{"שמור במקום שאבחר (למשל דיסק און קי)", "שמור בתיקיית ההורדות", "שלח / שתף (וואטסאפ, מייל, בלוטות׳…)"};
         new Glass.Builder(this)
                 .setTitle(firstRun ? "שליחת היומן למפתח" : "שמירת היומן")
                 .setItems(items, (d, w) -> {
-                    if (w == 0) pickPlace(text);
+                    if (online) w--;
+                    if (w < 0) sendOnline(text);
+                    else if (w == 0) pickPlace(text);
                     else if (w == 1) saveDownloads();
                     else share(text);
                 })
                 .show();
+    }
+
+    private void sendOnline(String text) {
+        final android.app.AlertDialog wait = new Glass.Builder(this).setMessage("שולח את היומן…").setCancelable(false).show();
+        LogSender.send(this, text, err -> {
+            wait.dismiss();
+            new Glass.Builder(this)
+                    .setMessage(err == null ? "היומן נשלח למפתח. תודה!" : "השליחה לא הצליחה: " + err + "\nאפשר לשמור לקובץ במקום.")
+                    .setPositiveButton("אישור", null).show();
+        });
     }
 
     private void pickPlace(String text) {
