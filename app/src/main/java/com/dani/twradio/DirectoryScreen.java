@@ -132,6 +132,7 @@ final class DirectoryScreen {
         if (byFreq) Collections.sort(all, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
         String q = query.toLowerCase(Locale.ROOT);
         for (Store.Station st : all) {
+            if (store.hidden(st)) continue;
             if (q.isEmpty()) { shown.add(st); continue; }
             boolean hit = st.label().toLowerCase(Locale.ROOT).contains(q);
             String heb = hebrew(st);

@@ -25,15 +25,15 @@ public final class LogExport {
     /** Saves the log; returns a human-readable location of the file. Throws on failure. */
     public static String save(Context c, String diagReport) throws Exception {
         long now = System.currentTimeMillis();
-        String name = String.format(Locale.US, "twradio-log-%tY%<tm%<td-%<tH%<tM%<tS.txt", now);
-        return write(c, name, "text/plain", build(c, diagReport, now));
+        return write(c, name(), "text/plain", build(c, diagReport, now));
     }
 
     /** The log as text, and the file name it would get. */
     public static String text(Context c, String diagReport) { return build(c, diagReport, System.currentTimeMillis()); }
 
     public static String name() {
-        return String.format(Locale.US, "twradio-log-%tY%<tm%<td-%<tH%<tM%<tS.txt", System.currentTimeMillis());
+        String model = (Build.MODEL == null ? "unit" : Build.MODEL).replaceAll("[^A-Za-z0-9_-]", "");
+        return String.format(Locale.US, "twradio-log-%s-%tY%<tm%<td-%<tH%<tM%<tS.txt", model, System.currentTimeMillis());
     }
 
     /** Writes text to a place the user picked (Storage Access Framework). */
@@ -131,25 +131,61 @@ public final class LogExport {
         RadioCore core = RadioCore.get();
         Store store = Store.get(c);
         String ver = "?";
-        try { ver = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        long code = 0, installed = 0, updated = 0;
+        try {
+            android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            ver = pi.versionName;
+            code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            installed = pi.firstInstallTime;
+            updated = pi.lastUpdateTime;
+        } catch (Exception ignored) { }
+        android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
         StringBuilder sb = new StringBuilder();
         sb.append(String.format(Locale.US, "TwRadio %s · %tF %<tT%n", ver, now));
+        sb.append("=== who ===\n");
+        sb.append("user: ").append(store.userName.isEmpty() ? "-" : store.userName)
+                .append(" · install id ").append(store.installId()).append('\n');
+        sb.append(String.format(Locale.US, "app: %s (code %d) · installed %tF · updated %tF%n", ver, code, installed, updated));
+        sb.append("=== unit ===\n");
         sb.append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
-                .append(" · board ").append(Build.BOARD)
-                .append(" · Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")")
+                .append(" · brand ").append(Build.BRAND).append(" · board ").append(Build.BOARD)
+                .append(" · hardware ").append(Build.HARDWARE).append('\n');
+        sb.append("android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")")
                 .append(" · build ").append(Build.DISPLAY).append('\n');
+        sb.append(String.format(Locale.US, "screen: %dx%d · density %.2f · locale %s · time zone %s%n",
+                dm.widthPixels, dm.heightPixels, dm.density, Locale.getDefault(), java.util.TimeZone.getDefault().getID()));
         sb.append(Platform.report(c));
-        sb.append(String.format(Locale.US, "radio: connected=%b band=%d freq=%d ps=\"%s\" pi=%04X flags=0x%02X rds=0x%02X%n",
-                core.connected, core.band, core.freq, core.ps, core.pi, core.statusFlags, core.rdsFlags));
-        sb.append("range(1030): ").append(core.rangeInfo)
-                .append(" · fm ").append(core.fmMin).append('-').append(core.fmMax).append(" step ").append(core.fmStep).append(" · region ").append(core.region)
-                .append(" · rdsUpdates=").append(core.rdsUpdates).append('\n');
-        sb.append("background guard: radioOn=").append(core.radioOn).append(" sourceIsRadio=").append(core.sourceIsRadio)
-                .append(" keepPlaying=").append(core.keepPlaying).append(" restores=").append(core.restores).append('\n');
+        sb.append("link: ").append(core.linkName()).append('\n');
+        sb.append("=== permissions ===\n");
+        sb.append("location ").append(LocationTracker.permitted(c) ? "yes" : "no")
+                .append(" · over other apps ").append(WakeReturn.canOpenFromBackground(c) ? "yes" : "no").append('\n');
+        sb.append("=== settings ===\n");
+        sb.append("theme ").append(store.theme).append(" · day/night ").append(store.dayNight)
+                .append(" · AF wanted ").append(store.afWanted).append(" · Israeli only ").append(store.israelOnly)
+                .append(" · back to app ").append(store.returnToApp).append(" · duck nav ").append(store.duckNav).append('\n');
+        sb.append("=== data ===\n");
+        int presets = 0;
+        StringBuilder lists = new StringBuilder();
+        for (int i = 0; i < store.lists.size(); i++) {
+            Store.PresetList l = store.lists.get(i);
+            int n = 0;
+            for (int k = 0; k < l.size(); k++) if (l.get(k) != null) n++;
+            presets += n;
+            if (lists.length() > 0) lists.append(", ");
+            lists.append(l.name).append(" (").append(n).append(')');
+        }
+        sb.append("stations ").append(store.stations.size()).append(" · buttons ").append(presets)
+                .append(" · lists ").append(lists).append(" · directTune=").append(store.directTuneWorks).append('\n');
         sb.append("location: ").append(LocationTracker.get().status).append('\n');
+        sb.append("=== radio now ===\n");
+        sb.append(String.format(Locale.US, "connected=%b band=%d freq=%d ps=\"%s\" pi=%04X flags=0x%02X rds=0x%02X%n",
+                core.connected, core.band, core.freq, core.ps, core.pi, core.statusFlags, core.rdsFlags));
+        sb.append("range: ").append(core.rangeInfo)
+                .append(" · fm ").append(core.fmMin).append('-').append(core.fmMax).append(" step ").append(core.fmStep)
+                .append(" · region ").append(core.region).append(" · rdsUpdates=").append(core.rdsUpdates).append('\n');
+        sb.append("guard: radioOn=").append(core.radioOn).append(" sourceIsRadio=").append(core.sourceIsRadio)
+                .append(" keepPlaying=").append(core.keepPlaying).append(" restores=").append(core.restores).append('\n');
         sb.append("messages: ").append(core.msgCount).append('\n');
-        sb.append("stations learned: ").append(store.stations.size())
-                .append(" · directTune=").append(store.directTuneWorks).append('\n');
         if (diagReport != null && !diagReport.isEmpty()) sb.append('\n').append(diagReport);
         sb.append("\n--- log ---\n").append(core.getLog());
         return sb.toString();

@@ -98,6 +98,21 @@ public final class Store {
         }
     }
 
+    /** The RDS code's first digit is the country; Israel's is 4. No code = unknown, kept. */
+    public static boolean foreign(int pi) { return pi != 0 && ((pi >> 12) & 0xF) != 4; }
+
+    /** Hidden by the "Israeli stations only" setting. */
+    public boolean hidden(Station st) { return israelOnly && st != null && foreign(st.pi); }
+
+    /** A random id for this install, made once (so logs from one unit can be told apart). */
+    public String installId() {
+        if (installId == null || installId.isEmpty()) {
+            installId = java.util.UUID.randomUUID().toString().substring(0, 8);
+            save();
+        }
+        return installId;
+    }
+
     public static final class Station {
         public String id;
         public String name = "";
@@ -212,6 +227,11 @@ public final class Store {
     public boolean returnToApp = true;
     /** The first-run offer to send a diagnostics log was shown. */
     public boolean diagOffered = false;
+    /** Name the user gave for the developer's logs (optional), and a random id per install. */
+    public String userName = "";
+    public String installId = "";
+    /** Hide stations whose RDS code says they are registered outside Israel (country digit ≠ 4). */
+    public boolean israelOnly = false;
     public boolean inFront = false;
     /** Lower the radio while navigation speaks (best effort; percent of the normal volume). */
     public boolean duckNav = false;
@@ -709,6 +729,9 @@ public final class Store {
         root.put("iconLabels", iconLabels);
         root.put("returnToApp", returnToApp);
         root.put("diagOffered", diagOffered);
+        root.put("userName", userName);
+        root.put("installId", installId);
+        root.put("israelOnly", israelOnly);
         root.put("inFront", inFront);
         root.put("duckNav", duckNav);
         root.put("duckPercent", duckPercent);
@@ -759,6 +782,8 @@ public final class Store {
         bigFreq = tmp.bigFreq;
         iconLabels = tmp.iconLabels;
         returnToApp = tmp.returnToApp;
+        userName = tmp.userName;
+        israelOnly = tmp.israelOnly;
         duckNav = tmp.duckNav;
         duckPercent = tmp.duckPercent;
         scannedAreas.clear();
@@ -855,6 +880,9 @@ public final class Store {
         iconLabels = root.optBoolean("iconLabels", true);
         returnToApp = root.optBoolean("returnToApp", true);
         diagOffered = root.optBoolean("diagOffered", false);
+        userName = root.optString("userName", "");
+        installId = root.optString("installId", "");
+        israelOnly = root.optBoolean("israelOnly", false);
         inFront = root.optBoolean("inFront", false);
         duckNav = root.optBoolean("duckNav", false);
         duckPercent = root.optInt("duckPercent", 30);

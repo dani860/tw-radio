@@ -74,13 +74,23 @@ public class MainActivity extends Activity implements Controller.UiListener {
     private void offerDiagnostics() {
         store.diagOffered = true;
         store.save();
+        final android.widget.EditText name = new android.widget.EditText(this);
+        name.setHint("השם שלך (לא חובה)");
+        name.setSingleLine(true);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(24), dp(4), dp(24), 0);
+        box.addView(name, new LinearLayout.LayoutParams(-1, -2));
         new Glass.Builder(this)
+                .setView(box)
                 .setTitle("שליחת יומן אבחון למפתח")
                 .setMessage("כדי שהרדיו יעבוד טוב גם במולטימדיה שלך, כדאי להריץ בדיקה קצרה (כחצי דקה) ולשלוח למפתח את היומן.\n\n"
                         + "ביומן: סוג המכשיר, איך הרדיו הגיב, התחנות שנקלטו ואזור כללי (לא כתובת). "
                         + "בסוף תבחר איפה לשמור אותו (למשל דיסק און קי) או איך לשלוח.")
-                .setPositiveButton("להריץ בדיקה", (d, w) ->
-                        startActivity(new Intent(this, DiagActivity.class).putExtra(DiagActivity.EXTRA_FIRST, true)))
+                .setPositiveButton("להריץ בדיקה", (d, w) -> {
+                    store.userName = name.getText().toString().trim();
+                    store.save();
+                    startActivity(new Intent(this, DiagActivity.class).putExtra(DiagActivity.EXTRA_FIRST, true));
+                })
                 .setNegativeButton("לא עכשיו", (d, w) -> askLocation())
                 .show();
     }
@@ -915,9 +925,12 @@ public class MainActivity extends Activity implements Controller.UiListener {
     void confirmScan() {
         if (ctl.scanning) { ctl.stopScan(); return; }
         new Glass.Builder(this)
-                .setTitle("לסרוק עכשיו?")
-                .setMessage("מה שמתנגן ייעצר לבערך דקה. הרשימות שלך לא ישתנו: התוצאה תוצע כרשימה חדשה.")
-                .setPositiveButton("סרוק", (d, w) -> ctl.startScan())
+                .setTitle("איזו סריקה?")
+                .setMessage("מהירה: כדקה וחצי. השמות של התחנות מגיעים אחר כך, כשמאזינים להן.\n\n"
+                        + "עמוקה: כ-3 עד 5 דקות. הרדיו מחכה בכל תחנה לשם שלה, ובסוף כל השמות מוכנים.\n\n"
+                        + "הרשימות שלך לא ישתנו: התוצאה תוצע כרשימה חדשה.")
+                .setPositiveButton("מהירה", (d, w) -> ctl.startScan(false))
+                .setNeutralButton("עמוקה, עם שמות", (d, w) -> ctl.startScan(true))
                 .setNegativeButton("ביטול", null)
                 .show();
     }

@@ -232,6 +232,8 @@ final class SettingsScreen {
         toggle("REG: גרסה אזורית", "להישאר בגרסה האזורית של התחנה", core.regOn(), on -> core.setReg(on));
         toggle("מעבר אוטומטי לתדר חזק יותר", "כשהקליטה אובדת, האפליקציה עוברת לתדר אחר של התחנה", store.autoFollow,
                 on -> { store.autoFollow = on; store.save(); });
+        toggle("רק תחנות ישראליות", "לפי קוד התחנה (RDS): תחנה שרשומה מחוץ לישראל לא תופיע בסריקה וברשימות. תחנה בלי קוד תמיד נשארת", store.israelOnly,
+                on -> { store.israelOnly = on; store.save(); });
         note("שם לתדר בלי שם מגיע ממפת התדרים הארצית לפי האזור שלך, ומסומן \"כנראה\" עד שהתחנה עצמה מאשרת.");
     }
 
@@ -269,6 +271,14 @@ final class SettingsScreen {
     }
 
     private void advanced() {
+        action("השם שלך ביומנים", store.userName.isEmpty() ? "לא חובה: כדי שהמפתח ידע של מי היומן" : store.userName, () -> {
+            android.widget.EditText e = new android.widget.EditText(a);
+            e.setText(store.userName);
+            e.setSingleLine(true);
+            new Glass.Builder(a).setTitle("השם שלך ביומנים").setView(e)
+                    .setPositiveButton("שמור", (d, w) -> { store.userName = e.getText().toString().trim(); store.save(); })
+                    .setNegativeButton("ביטול", null).show();
+        });
         action("אבחון הרדיו", "בדיקה של כל הפקודות מול הרדיו", () -> a.startActivity(new Intent(a, DiagActivity.class)));
         action("יומן תקשורת", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
         action("מדריך קצר", "איך משתמשים בכל דבר במסך", () -> a.showGuide());

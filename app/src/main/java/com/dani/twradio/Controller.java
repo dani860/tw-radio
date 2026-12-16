@@ -725,8 +725,14 @@ public final class Controller implements RadioCore.Listener {
     /** Result of the last finished scan, until the user saves or dismisses it. */
     public List<String> scanResult = null;
 
-    public void startScan() {
+    /** Deep scan: waits at every station for its name (a few minutes), so all names are ready. */
+    private boolean scanDeep;
+
+    public void startScan() { startScan(false); }
+
+    public void startScan(boolean deep) {
         cancelAll();
+        scanDeep = deep;
         final int g = gen;
         scanFound.clear();
         scanResult = null;
@@ -765,13 +771,21 @@ public final class Controller implements RadioCore.Listener {
                 final int f = core.freq;
                 if (f <= scanPrev) { core.log("scan: wrapped at " + f); endScan(g); return; }
                 scanPrev = f;
-                // Deep scan: wait only for the PI (about a second), not for the name.
-                waitFor(() -> core.pi != 0 || core.freq != f, core.isAm() ? 10 : 900, g, x -> {
+                // Quick scan: a short wait for the station code only (names come while listening).
+                // Deep scan: a longer wait for the code, then for the name.
+                long piWait = core.isAm() ? 10 : scanDeep ? 1500 : 450;
+                waitFor(() -> core.pi != 0 || core.freq != f, piWait, g, x -> {
                     if (core.freq != f) { core.post(() -> seekNext(g), 100); return; }
-                    scanStop(f);
-                    setStatus("סריקה: " + RadioCore.formatFreq(f) + " · נמצאו " + scanFound.size());
-                    if (scanFound.size() >= 60) { endScan(g); return; }
-                    core.post(() -> seekNext(g), 60);
+                    Runnable stop = () -> {
+                        scanStop(f);
+                        setStatus((scanDeep ? "סריקה עמוקה: " : "סריקה: ") + RadioCore.formatFreq(f) + " · נמצאו " + scanFound.size());
+                        if (scanFound.size() >= 80) { endScan(g); return; }
+                        core.post(() -> seekNext(g), 60);
+                    };
+                    if (scanDeep && core.pi != 0 && (core.ps == null || core.ps.trim().isEmpty())) {
+                        setStatus("סריקה עמוקה: " + RadioCore.formatFreq(f) + " · מחכה לשם…");
+                        waitFor(() -> (core.ps != null && !core.ps.trim().isEmpty()) || core.freq != f, 4000, g, y -> stop.run());
+                    } else stop.run();
                 });
             });
         });
@@ -805,9 +819,11 @@ public final class Controller implements RadioCore.Listener {
             if (st == null) st = store.observe(f, "", 0, core.isAm());
         }
         core.log("scan: " + raw + (pi != 0 ? " PI " + Integer.toHexString(pi) : " no PI")
+                + (core.ps != null && !core.ps.isEmpty() ? " \"" + core.ps + "\"" : "")
                 + (same ? " = same station as " + scanLastFound : ""));
         scanLastFound = f;
         scanLastPi = pi;
+        if (store.hidden(st)) { core.log("scan: " + raw + " hidden (registered outside Israel)"); changed(); return; }
         if (!scanFound.contains(st.id)) scanFound.add(st.id);
         changed();
     }
