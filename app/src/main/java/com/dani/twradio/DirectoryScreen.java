@@ -79,9 +79,9 @@ final class DirectoryScreen {
         TextView newList = capsule("+ רשימה", v -> newListFromStations());
         head.addView(newList, new LinearLayout.LayoutParams(-2, dp(56)));
         sortChip = capsule("", v -> { byFreq = !byFreq; refill(); });
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(56));
-        sl.setMarginStart(dp(10));
-        head.addView(sortChip, sl);
+        LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(-2, dp(56));
+        sortLp.setMarginStart(dp(10));
+        head.addView(sortChip, sortLp);
         TextView close = capsule("סגור", v -> dlg.dismiss());
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(56));
         cl.setMarginStart(dp(10));
