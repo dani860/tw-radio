@@ -103,6 +103,10 @@ public final class RadioCore {
 
     private RadioLink chooseLink() {
         String kind = app == null ? Platform.TOPWAY : Platform.kind(app);
+        if (Platform.JANCAR.equals(kind) && app != null) {
+            log("radio link: Jancar");
+            return new JancarLink(this, app);
+        }
         if (kind.startsWith(Platform.FYT) && app != null) {
             log("radio link: FYT (" + kind + ")");
             return new FytLink(this, app);

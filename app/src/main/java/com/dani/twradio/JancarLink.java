@@ -1,0 +1,292 @@
+package com.dani.twradio;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.Binder;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Parcel;
+
+/**
+ * Jancar units (AutoChips AC8227L "alps 8227L_demo" and relatives): the radio through the
+ * system service com.jancar.services ("IVI services"), bound with the action
+ * com.jancar.services.action.radio. Its Binder interface (com.jancar.services.radio.IRadio)
+ * is spoken here directly, method by transaction number, as publicly described:
+ *
+ *   IRadio   1 open(callback, package)   2 close   3 setFreq(f)   4 getFreq   5 setBand(b)
+ *            6 getBand   8 scanUp(n)   9 scanDown(n)   12 step(dir)   15 selectRdsAf(on)
+ *            28 mute   29 unMute   32 isStereo   33 setDistanceMode(on)   34 getDistanceMode
+ *   callback (com.jancar.services.radio.IRadioCallback)
+ *            1 onSetFreq(f)   2 onPowerOn   3 onPowerOff   4 onFreqChanged(f)   6/7/8 scan start/end/abort
+ *            9 onSignalUpdate(f, s)   21 onRdsPsChanged(pi, f, text)   22 onRdsRtChanged(pi, f, text)
+ *            29 onStereo(f, on)
+ *
+ * Frequencies there are in kHz (97.5 MHz = 97500); ours are 10 kHz for FM, so ×10 / ÷10.
+ * Band: FM 1, AM 0. On some firmwares setFreq does not move the real tuner; the stock app's
+ * own service (com.jancar.radio.FmService, extra "fmradio.freq.valid" in 10 kHz) is told too.
+ * Untested on a real unit: every call and callback is logged.
+ */
+final class JancarLink implements RadioLink {
+    static final String PKG = "com.jancar.services";
+    private static final String ACTION_RADIO = "com.jancar.services.action.radio";
+    private static final String ACTION_MAIN = "com.jancar.services.action.main";
+    private static final String T_RADIO = "com.jancar.services.radio.IRadio";
+    private static final String T_CB = "com.jancar.services.radio.IRadioCallback";
+    private static final int J_FM = 1, J_AM = 0;
+
+    private final RadioCore core;
+    private final Context app;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private IBinder radio;
+    private boolean bound, binding, opened;
+
+    JancarLink(RadioCore core, Context app) {
+        this.core = core;
+        this.app = app;
+    }
+
+    @Override public String name() { return Platform.JANCAR; }
+
+    // ---------- connection ----------
+
+    private final ServiceConnection conn = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName n, IBinder b) {
+            binding = false;
+            radio = b;
+            core.log("Jancar: connected to " + n.flattenToShortString());
+            openRadio();
+            core.linkUp();
+            requestState();
+        }
+
+        @Override public void onServiceDisconnected(ComponentName n) {
+            radio = null;
+            opened = false;
+            core.log("Jancar: service disconnected");
+            core.linkDown("com.jancar.services disconnected");
+        }
+    };
+
+    @Override public synchronized boolean open() {
+        if (radio != null || binding) return true;
+        try {
+            try {
+                Intent boot = new Intent(ACTION_MAIN).setPackage(PKG);
+                app.startService(boot);
+            } catch (Throwable t) {
+                core.log("Jancar: main service " + t.getClass().getSimpleName());
+            }
+            Intent i = new Intent(ACTION_RADIO).setPackage(PKG);
+            binding = bound = app.bindService(i, conn, Context.BIND_AUTO_CREATE);
+            core.log("Jancar: binding radio service … " + (bound ? "ok" : "refused"));
+            if (!bound) core.linkDown("com.jancar.services radio not reachable");
+            return bound;
+        } catch (Throwable t) {
+            binding = false;
+            core.log("Jancar: bind error " + t);
+            core.linkDown(String.valueOf(t));
+            return false;
+        }
+    }
+
+    @Override public synchronized void close() {
+        try { if (opened) call(2); } catch (Throwable ignored) { }
+        try { if (bound) app.unbindService(conn); } catch (Throwable ignored) { }
+        bound = binding = opened = false;
+        radio = null;
+    }
+
+    /** open(callback, our package): the service starts the tuner and reports to us. */
+    private void openRadio() {
+        if (radio == null) return;
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken(T_RADIO);
+            d.writeStrongBinder(cb);
+            d.writeString(app.getPackageName());
+            radio.transact(1, d, r, 0);
+            r.readException();
+            opened = true;
+            core.log("> jancar open");
+            call(29);   // unMute
+        } catch (Throwable t) {
+            core.log("Jancar: open failed " + t);
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
+
+    // ---------- calls ----------
+
+    /** A call with int arguments (or none); returns the int reply, or -1. */
+    private int call(int code, int... ints) {
+        if (radio == null) { core.log("Jancar: not connected, dropped call " + code); return -1; }
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken(T_RADIO);
+            for (int v : ints) d.writeInt(v);
+            radio.transact(code, d, r, 0);
+            r.readException();
+            int out = r.dataAvail() >= 4 ? r.readInt() : -1;
+            core.log("> jancar " + code + (ints.length > 0 ? " " + java.util.Arrays.toString(ints) : "") + (out != -1 ? " → " + out : ""));
+            return out;
+        } catch (Throwable t) {
+            core.log("Jancar: call " + code + " failed " + t);
+            if (t instanceof android.os.DeadObjectException) { close(); core.linkDown("dead"); }
+            return -1;
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
+    }
+
+    private void callBool(int code, boolean on) { call(code, on ? 1 : 0); }
+
+    private static int toJancar(int raw) { return RadioCore.isFmRaw(raw) ? raw * 10 : raw; }
+
+    /** Their frequency to ours, whatever unit a firmware happens to use. */
+    private static int fromJancar(int f) {
+        if (f >= 60000) return f / 10;                // kHz: 97500 → 9750
+        if (f >= 6000 && f <= 11000) return f;        // already 10 kHz
+        if (f >= 600 && f <= 1100) return f * 10;     // 100 kHz: 975 → 9750
+        return f;                                     // AM in kHz
+    }
+
+    /** The stock radio's own service: on some firmwares it alone moves the tuner. */
+    private void stockService(String action, int freq10k) {
+        try {
+            Intent i = action == null ? new Intent() : new Intent(action);
+            i.setComponent(new ComponentName("com.jancar.radio", "com.jancar.radio.FmService"));
+            i.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            if (freq10k > 0) i.putExtra("fmradio.freq.valid", freq10k);
+            app.startService(i);
+            core.log("> jancar FmService " + (action == null ? "freq " + freq10k : action));
+        } catch (Throwable t) {
+            core.log("Jancar: FmService " + t.getClass().getSimpleName());
+        }
+    }
+
+    @Override public void requestState() {
+        int f = call(4);
+        if (f > 0) core.onFrequency(fromJancar(f));
+        int b = call(6);
+        if (b >= 0) core.band = b == J_AM ? 2 : 0;
+        int st = call(32);
+        if (st >= 0) flag(0x10, st != 0);
+        int dm = call(34);
+        if (dm >= 0) flag(0x08, dm == 0);
+        core.changed();
+    }
+
+    @Override public void tune(int raw) {
+        if (RadioCore.isFmRaw(raw)) stockService(null, raw);
+        call(3, toJancar(raw));
+    }
+
+    private int seekFrom;
+
+    @Override public void seek(boolean up) {
+        seekFrom = core.freq;
+        call(up ? 8 : 9, 1);
+        // if the tuner did not move, the stock service is asked instead
+        main.postDelayed(() -> {
+            if (core.freq == seekFrom && core.isAm() == false)
+                stockService(up ? "fmradio.seek.next" : "fmradio.seek.previous", 0);
+        }, 2500);
+    }
+
+    @Override public void step(boolean up) { call(12, up ? 1 : -1); }
+    @Override public void browseScan() { call(10); }
+    @Override public void setBand(int band) { call(5, band == 2 ? J_AM : J_FM); }
+    @Override public void gotoPreset(int index) { core.log("Jancar: presets are the app's own"); }
+    @Override public void setAf(boolean on) { callBool(15, on); if (on) core.rdsFlags |= 0x40; else core.rdsFlags &= ~0x40; core.changed(); }
+    @Override public void setReg(boolean on) { core.log("Jancar: REG is not offered"); }
+
+    /** Distance mode true = far stations (DX), so LOC on = distance mode off. */
+    @Override public void setLoc(boolean on) { callBool(33, !on); flag(0x08, on); core.changed(); }
+
+    @Override public void takeAudio() {
+        if (!opened) openRadio(); else call(29);
+    }
+
+    @Override public void radioOff() {
+        call(28);   // mute
+        call(2);    // close
+        opened = false;
+    }
+
+    @Override public void setForeground(boolean fg) { }
+
+    @Override public void raw(int what, int a1, int a2, int argc) {
+        core.log("Jancar: raw TopWay message " + what + " ignored");
+    }
+
+    private void flag(int bit, boolean on) {
+        core.statusFlags = on ? core.statusFlags | bit : core.statusFlags & ~bit;
+    }
+
+    // ---------- callbacks ----------
+
+    private final Binder cb = new Binder() {
+        @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+            if (code == INTERFACE_TRANSACTION) {
+                if (reply != null) reply.writeString(T_CB);
+                return true;
+            }
+            try {
+                data.enforceInterface(T_CB);
+                final int c = code;
+                int a = 0, b = 0, p3 = 0;
+                String s = null;
+                switch (code) {
+                    case 1: case 4: a = data.readInt(); break;                       // freq
+                    case 9: a = data.readInt(); b = data.readInt(); break;           // freq, strength
+                    case 21: case 22: a = data.readInt(); b = data.readInt(); s = data.readString(); break; // pi, freq, text
+                    case 29: a = data.readInt(); b = data.readInt(); break;          // freq, stereo
+                    case 6: case 7: case 8: a = data.readInt(); break;               // scanAll flag
+                    default: break;
+                }
+                if (reply != null) reply.writeNoException();
+                final int fa = a, fb = b;
+                final String fs = s;
+                main.post(() -> onCallback(c, fa, fb, fs));
+            } catch (Throwable t) {
+                core.log("Jancar: bad callback " + code + " " + t);
+                if (reply != null) reply.writeNoException();
+            }
+            return true;
+        }
+    };
+
+    private void onCallback(int code, int a, int b, String s) {
+        core.count(9800 + code);
+        switch (code) {
+            case 1: case 4:
+                if (a > 0) {
+                    int f = fromJancar(a);
+                    core.onFrequency(f);
+                    core.band = RadioCore.isFmRaw(f) ? 0 : 2;
+                }
+                core.log("< jancar freq " + a);
+                break;
+            case 2: core.radioOn = true; core.log("< jancar power on"); break;
+            case 3: core.radioOn = false; core.log("< jancar power off"); break;
+            case 6: flag(0x80, true); core.log("< jancar scan start"); break;
+            case 7: case 8: flag(0x80, false); core.log("< jancar scan end"); break;
+            case 9: break;   // signal strength, very frequent: not logged
+            case 21:
+                if (a != 0) core.onPi(a & 0xFFFF);
+                core.onPs(s);
+                core.log("< jancar PS \"" + s + "\" pi=" + Integer.toHexString(a));
+                break;
+            case 22: core.rt = s == null ? "" : s.trim(); break;
+            case 29: flag(0x10, b != 0); break;
+            default: core.log("< jancar callback " + code);
+        }
+        core.changed();
+    }
+}

@@ -139,7 +139,7 @@ public final class Diagnostics {
     private void stepKind(Runnable next) {
         String k = Platform.kind(ctl.app);
         core.log("platform:\n" + Platform.report(ctl.app).trim());
-        set(iKind, State.INFO, Platform.TOPWAY.equals(k) ? "TopWay: נתמך" : k + " · עדיין לא נתמך, הפרטים נשמרו ביומן");
+        set(iKind, State.INFO, Platform.TOPWAY.equals(k) ? "TopWay: נתמך" : Platform.JANCAR.equals(k) || k.startsWith(Platform.FYT) ? k + ": נתמך בניסיון (עדיין לא נבדק במכשיר כזה)" : k + " · עדיין לא נתמך, הפרטים נשמרו ביומן");
         next.run();
     }
 

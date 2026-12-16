@@ -24,8 +24,13 @@
         <package android:name="com.ts.radio" />
         <package android:name="com.teyes.radio" />
         <package android:name="com.navimods.radio" />
+        <package android:name="com.jancar.services" />
+        <package android:name="com.jancar.radio" />
         <intent>
             <action android:name="com.syu.ms.toolkit" />
+        </intent>
+        <intent>
+            <action android:name="com.jancar.services.action.radio" />
         </intent>
     </queries>
 

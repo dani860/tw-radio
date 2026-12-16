@@ -18,7 +18,7 @@ import java.util.List;
  *   Android  the standard broadcast-radio service (android.hardware.radio)
  */
 final class Platform {
-    static final String TOPWAY = "TopWay", FYT = "FYT", MTC = "MTC", ANDROID = "Android radio", UNKNOWN = "לא ידוע";
+    static final String TOPWAY = "TopWay", FYT = "FYT", JANCAR = "Jancar", MTC = "MTC", ANDROID = "Android radio", UNKNOWN = "לא ידוע";
 
     private static String kind;
     private static String report;
@@ -33,7 +33,7 @@ final class Platform {
             "com.tw.radio", "com.tw.service", "com.syu.ms", "com.syu.radio", "com.syu.canbus",
             "com.microntek.radio", "android.microntek.service", "com.microntek.controlsettings",
             "com.hct.radio", "com.android.car.radio", "com.ts.radio", "com.teyes.radio",
-            "com.navimods.radio"};
+            "com.navimods.radio", "com.jancar.services", "com.jancar.radio"};
 
     private static final String[] CLASSES = {
             "android.tw.john.TWUtil", "android.microntek.CarManager", "android.hardware.radio.RadioManager"};
@@ -79,7 +79,9 @@ final class Platform {
         boolean fyt = pkgs.contains("com.syu.ms") || !prop("sys.fyt.radio_type").isEmpty();
         boolean mtc = classes.contains("CarManager") || pkgs.contains("com.microntek.radio")
                 || pkgs.contains("android.microntek.service");
+        boolean jancar = pkgs.contains("com.jancar.services");
         if (tw) kind = TOPWAY;
+        else if (jancar) kind = JANCAR;
         else if (fyt) {
             String t = prop("sys.fyt.radio_type");
             kind = FYT + (t.isEmpty() ? "" : " (type " + t + ")");

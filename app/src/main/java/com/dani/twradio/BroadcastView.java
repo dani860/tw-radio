@@ -614,7 +614,7 @@ final class BroadcastView extends View {
         if (!core.connected) {
             text(c, "אין חיבור לרדיו", W / 2, NY, 30, fSemi, AMBER, Paint.Align.CENTER);
             String k = Platform.kind(a);
-            if (!Platform.TOPWAY.equals(k))
+            if (!Platform.TOPWAY.equals(k) && !Platform.JANCAR.equals(k) && !k.startsWith(Platform.FYT))
                 text(c, "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון, ושלחו את היומן",
                         W / 2, SIDE_Y, 20, fReg, k(0xA6CDDAE8), Paint.Align.CENTER);
         } else if (ctl.newAreaOffer != null && !ctl.scanning) {

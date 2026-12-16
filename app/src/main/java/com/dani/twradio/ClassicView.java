@@ -380,7 +380,7 @@ final class ClassicView extends View {
         if (n.sub.isEmpty() && n.counter != null && n.counter[1] > 1) n.sub = "תדר " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1];
         if (n.noConn) {
             String k = Platform.kind(a);
-            n.sub = Platform.TOPWAY.equals(k) ? "" : "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון";
+            n.sub = Platform.TOPWAY.equals(k) || Platform.JANCAR.equals(k) || k.startsWith(Platform.FYT) ? "" : "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון";
         }
         if (!n.noConn && ctl.newAreaOffer != null && !ctl.scanning) {
             n.pill = "אזור חדש · לסרוק?"; n.pillTap = a::confirmScan; n.pillHold = ctl::dismissNewArea;
