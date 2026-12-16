@@ -20,6 +20,8 @@ public final class Controller implements RadioCore.Listener {
     public interface UiListener {
         void onStateChanged();
         void onStatus(String text);
+        /** A frequency was joined to a station by itself; the screen offers "בטל". */
+        default void onAutoJoined(String message, String before) { }
     }
 
     private static Controller instance;
@@ -412,7 +414,47 @@ public final class Controller implements RadioCore.Listener {
     private final java.util.Set<Integer> unnamedDismissed = new java.util.HashSet<>();
 
     /** True when the playing frequency has sent no name/code for 15 s and is not a known station. */
+    /** Frequencies already joined by themselves this session (not joined twice). */
+    private final java.util.Set<Integer> autoJoined = new java.util.HashSet<>();
+
+    /**
+     * A frequency without RDS that the built-in map knows: joined to that station at once,
+     * even when it is only "probably" (by region). The screen shows "בטל" for a mistake.
+     */
+    private void autoJoin() {
+        if (scanning || busy || core.freq <= 0 || core.pi != 0 || !core.ps.isEmpty()) return;
+        if (SystemClock.elapsedRealtime() - core.lastFreqChange < 5000) return;
+        final int raw = core.freq;
+        if (autoJoined.contains(raw) || unnamedDismissed.contains(raw)) return;
+        Store.Station cur = currentStation();
+        if (cur != null && (cur.hasRds() || !cur.customName.isEmpty())) return;   // already someone's
+        int code = Seed.pi(raw);
+        String guess = Seed.guess(raw);
+        Store.Station target = code != 0 ? store.byPi(code) : null;
+        if (target == null && guess != null)
+            for (Store.Station s : store.stations.values())
+                if (s != cur && (s.knowsName(guess) || guess.equals(s.customName))) { target = s; break; }
+        if (target == null && guess == null) return;
+        autoJoined.add(raw);
+        String before;
+        try { before = store.toJson(); } catch (Exception e) { before = null; }
+        if (target == null) {
+            // the map names it but no such station is known yet: this frequency becomes it
+            target = cur != null ? cur : store.observe(raw, "", 0, core.isAm());
+            target.customName = guess;
+            if (code != 0) target.pi = code;
+            store.save();
+        } else {
+            store.attachFreq(target, raw);
+        }
+        core.log(raw + " joined to " + target.label() + " by itself (built-in map" + (code != 0 ? ", code" : ", region") + ")");
+        changed();
+        String msg = RadioCore.formatFreq(raw) + " חובר ל" + target.label() + " · מהרשימה המובנית";
+        for (UiListener l : new ArrayList<>(ui)) l.onAutoJoined(msg, before);
+    }
+
     public boolean offerJoin() {
+        autoJoin();
         if (scanning || busy || core.freq <= 0 || core.pi != 0 || !core.ps.isEmpty()) return false;
         if (SystemClock.elapsedRealtime() - core.lastFreqChange < 15000) return false;
         if (unnamedDismissed.contains(core.freq)) return false;

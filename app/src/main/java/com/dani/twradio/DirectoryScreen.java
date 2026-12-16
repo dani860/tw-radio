@@ -76,8 +76,12 @@ final class DirectoryScreen {
             @Override public void afterTextChanged(Editable s) { query = s.toString().trim(); refill(); }
         });
 
+        TextView newList = capsule("+ רשימה", v -> newListFromStations());
+        head.addView(newList, new LinearLayout.LayoutParams(-2, dp(56)));
         sortChip = capsule("", v -> { byFreq = !byFreq; refill(); });
-        head.addView(sortChip, new LinearLayout.LayoutParams(-2, dp(56)));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(56));
+        sl.setMarginStart(dp(10));
+        head.addView(sortChip, sl);
         TextView close = capsule("סגור", v -> dlg.dismiss());
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(56));
         cl.setMarginStart(dp(10));
@@ -124,6 +128,42 @@ final class DirectoryScreen {
         t.setBackground(Glass.button(a, 14, 0));
         t.setOnClickListener(l);
         return t;
+    }
+
+    /** A new list from stations the user ticks, in frequency order. */
+    private void newListFromStations() {
+        final List<Store.Station> all = new java.util.ArrayList<>();
+        for (Store.Station s : store.sortedStations()) if (!store.hidden(s)) all.add(s);
+        Collections.sort(all, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
+        if (all.isEmpty()) return;
+        final String[] names = new String[all.size()];
+        for (int i = 0; i < names.length; i++) names[i] = RadioCore.formatFreq(all.get(i).bestFreq()) + "  ·  " + all.get(i).label();
+        final boolean[] on = new boolean[names.length];
+        new Glass.Builder(a)
+                .setTitle("אילו תחנות ברשימה החדשה?")
+                .setMultiChoiceItems(names, on, (d, w, checked) -> on[w] = checked)
+                .setPositiveButton("המשך", (d, w) -> {
+                    final List<String> ids = new java.util.ArrayList<>();
+                    for (int i = 0; i < on.length; i++) if (on[i]) ids.add(all.get(i).id);
+                    if (ids.isEmpty()) return;
+                    final android.widget.EditText e = new android.widget.EditText(a);
+                    e.setText("רשימה " + (store.lists.size() + 1));
+                    e.setSingleLine(true);
+                    new Glass.Builder(a).setTitle("שם הרשימה").setView(e)
+                            .setPositiveButton("צור", (d2, w2) -> {
+                                Store.PresetList l = new Store.PresetList(e.getText().toString().trim().isEmpty()
+                                        ? "רשימה " + (store.lists.size() + 1) : e.getText().toString().trim());
+                                l.slots.addAll(ids);
+                                store.lists.add(l);
+                                store.activeList = store.lists.size() - 1;
+                                store.save();
+                                a.render();
+                                dlg.dismiss();
+                            })
+                            .setNegativeButton("ביטול", null).show();
+                })
+                .setNegativeButton("ביטול", null)
+                .show();
     }
 
     private void refill() {
@@ -219,7 +259,13 @@ final class DirectoryScreen {
         fl.topMargin = dp(12);
         c.addView(freqs, fl);
 
-        c.setOnClickListener(v -> { ctl.play(st); c.postDelayed(adapter::notifyDataSetChanged, 1200); });
+        c.setOnClickListener(v -> {
+            // like the buttons: a tap plays it, a tap on the playing one goes to its next frequency
+            Store.Station now = ctl.currentStation();
+            if (now != null && now.id.equals(st.id) && st.freqs.size() > 1) ctl.nextFrequencyOfCurrent();
+            else ctl.play(st);
+            c.postDelayed(adapter::notifyDataSetChanged, 1200);
+        });
         c.setOnLongClickListener(v -> { a.stationMenu(st, adapter::notifyDataSetChanged); return true; });
         c.setContentDescription(st.label());
         return c;

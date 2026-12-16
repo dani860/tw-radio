@@ -205,7 +205,8 @@ final class BroadcastView extends View {
         else if (chosenId != null && !chosenId.equals(id)) chosenId = null;
         boolean changed = id != null && !id.equals(playingId);
         playingId = id;
-        if (changed && !swiping) revealPlaying();
+        // only a button (screen or steering wheel) moves the strip; tuning by hand never does
+        if (changed && !swiping && id.equals(chosenId)) revealPlaying();
         invalidate();
     }
 
@@ -412,7 +413,7 @@ final class BroadcastView extends View {
         tp.setTextSize(19);
         for (int i = 0; i < store.lists.size(); i++) {
             tp.setTypeface(i == store.activeList ? fSemi : fReg);
-            content += tp.measureText(store.lists.get(i).name) + 44 + (i == store.activeList ? 16 : 0) + 10;
+            content += tp.measureText(store.lists.get(i).label()) + 44 + (i == store.activeList ? 16 : 0) + 10;
         }
         content += BAR_H;
         listMax = Math.max(0, content - stripW);
@@ -423,7 +424,7 @@ final class BroadcastView extends View {
         for (int i = 0; i < store.lists.size(); i++) {
             final int idx = i;
             boolean on = i == store.activeList;
-            String name = store.lists.get(i).name;
+            String name = store.lists.get(i).label();
             tp.setTypeface(on ? fSemi : fReg);
             tp.setTextSize(19);
             float w = tp.measureText(name) + 44 + (on ? 16 : 0);
@@ -656,6 +657,31 @@ final class BroadcastView extends View {
             groupL = W / 2 - nw / 2; groupR = W / 2 + nw / 2;
             hits.add(new Hit(new RectF(groupL - 14, NY - 38, groupR + 14, NY + 14),
                     ctl::nextFrequencyOfCurrent, a::showFrequencies));
+            // a clear button for the station's next frequency, only when it has more than one
+            int[] fcount = ctl.frequencyCounter();
+            if (fcount != null && !preview) {
+                String lab = "תדר הבא · " + Math.max(1, fcount[0]) + "/" + fcount[1];
+                tp.setTypeface(fMed);
+                tp.setTextSize(18);
+                float pw = tp.measureText(lab) + 56;
+                RectF pb = new RectF(groupL - 22 - pw, NY - 31, groupL - 22, NY + 7);
+                glassBox(c, pb, false);
+                text(c, lab, pb.right - 16, NY - 6, 18, fMed, k(0xFFE6EEF6), Paint.Align.RIGHT);
+                // a small "next" arrow on the left of the pill
+                p.reset();
+                p.setAntiAlias(true);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2f);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setColor(acc);
+                float ax2 = pb.left + 20, ay2 = pb.centerY();
+                c.drawLine(ax2 + 5, ay2 - 6, ax2 - 2, ay2, p);
+                c.drawLine(ax2 - 2, ay2, ax2 + 5, ay2 + 6, p);
+                p.setStyle(Paint.Style.FILL);
+                hits.add(new Hit(new RectF(pb.left - 6, pb.top - 6, pb.right + 6, pb.bottom + 6),
+                        ctl::nextFrequencyOfCurrent, a::showFrequencies));
+                groupL = pb.left;
+            }
         } else if (shownFreq > 0) {
             RectF b = pill(c, NY - 12, "+  שמירה ברשימה", this::saveToFirstEmpty, null);
             groupL = b.left; groupR = b.right;

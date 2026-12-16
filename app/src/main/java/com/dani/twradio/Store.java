@@ -178,6 +178,9 @@ public final class Store {
 
     /** A list of station buttons. No fixed size: it grows as stations are saved. */
     public static final class PresetList {
+        /** The name as shown: with a pin when the list turns on by itself in its area. */
+        public String label() { return area == null || area.isEmpty() ? name : "📍 " + name; }
+
         public String name;
         /** ~10 km area (LocationTracker.area) where this list turns on by itself; "" = never. */
         public String area = "";

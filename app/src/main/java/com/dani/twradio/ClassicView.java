@@ -132,7 +132,8 @@ final class ClassicView extends View {
         else if (chosenId != null && !chosenId.equals(sid)) chosenId = null;
         boolean changed = sid != null && !sid.equals(playingId);
         playingId = sid;
-        if (changed && !swiping && getWidth() > 0) revealPlaying();
+        // only a button (screen or steering wheel) moves the strip; tuning by hand never does
+        if (changed && !swiping && getWidth() > 0 && sid.equals(chosenId)) revealPlaying();
         invalidate();
     }
 
@@ -649,7 +650,7 @@ final class ClassicView extends View {
                        int inkOn, int inkOff, TabLook look, TabLook plus) {
         float content = 0;
         for (int i = 0; i < store.lists.size(); i++)
-            content += measure(store.lists.get(i).name, size, i == store.activeList ? on : off) + 2 * pad + 8;
+            content += measure(store.lists.get(i).label(), size, i == store.activeList ? on : off) + 2 * pad + 8;
         content += h;
         float width = right - left;
         listMax = Math.max(0, content - width);
@@ -661,7 +662,7 @@ final class ClassicView extends View {
         for (int i = 0; i < store.lists.size(); i++) {
             final int idx = i;
             boolean isOn = i == store.activeList;
-            String name = store.lists.get(i).name;
+            String name = store.lists.get(i).label();
             float w = measure(name, size, isOn ? on : off) + 2 * pad;
             RectF b = new RectF(x - w, y, x, y + h);
             if (b.right > left && b.left < right + 4) {

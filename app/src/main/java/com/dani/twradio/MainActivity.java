@@ -295,6 +295,13 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     @Override public void onStatus(String text) { scheduleRender(); }
 
+    @Override public void onAutoJoined(String message, String before) {
+        if (before != null) showUndo(message, before);
+        else toast(message);
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
     private void scheduleRender() {
         if (renderPending) return;
         renderPending = true;
@@ -378,12 +385,37 @@ public class MainActivity extends Activity implements Controller.UiListener {
         if (st != null) {
             items.add("שנה שם");
             acts.add(() -> askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); }));
+            items.add("הזזה למקום אחר");
+            acts.add(() -> moveSlot(slot));
             items.add("מחק מהכפתור");
             acts.add(() -> clearSlot(slot));
         }
         new Glass.Builder(this)
                 .setTitle("כפתור " + (slot + 1) + (st != null ? " · " + st.label() : ""))
                 .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
+                .show();
+    }
+
+    /** Moves a button: pick the place it goes to; the others move along. */
+    void moveSlot(final int slot) {
+        final Store.PresetList l = store.active();
+        final int n = l.slots.size();
+        if (n < 2) return;
+        String[] places = new String[n];
+        for (int i = 0; i < n; i++) {
+            String id = l.slots.get(i);
+            Store.Station s = id == null ? null : store.stations.get(id);
+            places[i] = "מקום " + (i + 1) + (s != null ? " · " + s.label() : " · ריק") + (i == slot ? "  (כאן עכשיו)" : "");
+        }
+        new Glass.Builder(this)
+                .setTitle("לאן להזיז?")
+                .setItems(places, (d, to) -> {
+                    if (to == slot) return;
+                    String id = l.slots.remove(slot);
+                    l.slots.add(Math.min(to, l.slots.size()), id);
+                    store.save();
+                    render();
+                })
                 .show();
     }
 
