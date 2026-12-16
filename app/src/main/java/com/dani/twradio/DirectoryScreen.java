@@ -37,7 +37,10 @@ final class DirectoryScreen {
     private BaseAdapter adapter;
     private String query = "";
     private boolean byFreq;
-    private TextView title, sortChip;
+    private TextView title, sortChip, newList, close;
+    /** Choosing stations for a new list: tap ticks a card instead of playing it. */
+    private boolean selecting;
+    private final java.util.LinkedHashSet<String> picked = new java.util.LinkedHashSet<>();
 
     DirectoryScreen(MainActivity a, Controller ctl, boolean byFreq) {
         this.a = a;
@@ -76,13 +79,19 @@ final class DirectoryScreen {
             @Override public void afterTextChanged(Editable s) { query = s.toString().trim(); refill(); }
         });
 
-        TextView newList = capsule("+ רשימה", v -> newListFromStations());
+        newList = capsule("+ רשימה", v -> {
+            if (!selecting) { selecting = true; picked.clear(); refill(); }
+            else if (!picked.isEmpty()) nameNewList();
+        });
         head.addView(newList, new LinearLayout.LayoutParams(-2, dp(56)));
         sortChip = capsule("", v -> { byFreq = !byFreq; refill(); });
         LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(-2, dp(56));
         sortLp.setMarginStart(dp(10));
         head.addView(sortChip, sortLp);
-        TextView close = capsule("סגור", v -> dlg.dismiss());
+        close = capsule("סגור", v -> {
+            if (selecting) { selecting = false; picked.clear(); refill(); }
+            else dlg.dismiss();
+        });
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(56));
         cl.setMarginStart(dp(10));
         head.addView(close, cl);
@@ -130,40 +139,29 @@ final class DirectoryScreen {
         return t;
     }
 
-    /** A new list from stations the user ticks, in frequency order. */
-    private void newListFromStations() {
-        final List<Store.Station> all = new java.util.ArrayList<>();
-        for (Store.Station s : store.sortedStations()) if (!store.hidden(s)) all.add(s);
-        Collections.sort(all, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
-        if (all.isEmpty()) return;
-        final String[] names = new String[all.size()];
-        for (int i = 0; i < names.length; i++) names[i] = RadioCore.formatFreq(all.get(i).bestFreq()) + "  ·  " + all.get(i).label();
-        final boolean[] on = new boolean[names.length];
-        new Glass.Builder(a)
-                .setTitle("אילו תחנות ברשימה החדשה?")
-                .setMultiChoiceItems(names, on, (d, w, checked) -> on[w] = checked)
-                .setPositiveButton("המשך", (d, w) -> {
-                    final List<String> ids = new java.util.ArrayList<>();
-                    for (int i = 0; i < on.length; i++) if (on[i]) ids.add(all.get(i).id);
-                    if (ids.isEmpty()) return;
-                    final android.widget.EditText e = new android.widget.EditText(a);
-                    e.setText("רשימה " + (store.lists.size() + 1));
-                    e.setSingleLine(true);
-                    new Glass.Builder(a).setTitle("שם הרשימה").setView(e)
-                            .setPositiveButton("צור", (d2, w2) -> {
-                                Store.PresetList l = new Store.PresetList(e.getText().toString().trim().isEmpty()
-                                        ? "רשימה " + (store.lists.size() + 1) : e.getText().toString().trim());
-                                l.slots.addAll(ids);
-                                store.lists.add(l);
-                                store.activeList = store.lists.size() - 1;
-                                store.save();
-                                a.render();
-                                dlg.dismiss();
-                            })
-                            .setNegativeButton("ביטול", null).show();
+    /** The ticked stations become a new list, in frequency order, after asking its name. */
+    private void nameNewList() {
+        final List<Store.Station> chosen = new ArrayList<>();
+        for (String id : picked) { Store.Station st = store.stations.get(id); if (st != null) chosen.add(st); }
+        if (chosen.isEmpty()) return;
+        Collections.sort(chosen, (x, y) -> Integer.compare(x.bestFreq(), y.bestFreq()));
+        final EditText e = new EditText(a);
+        e.setText("רשימה " + (store.lists.size() + 1));
+        e.setSingleLine(true);
+        new Glass.Builder(a).setTitle("שם הרשימה (" + chosen.size() + " תחנות)").setView(e)
+                .setPositiveButton("צור", (d2, w2) -> {
+                    String nm = e.getText().toString().trim();
+                    Store.PresetList l = new Store.PresetList(nm.isEmpty() ? "רשימה " + (store.lists.size() + 1) : nm);
+                    for (Store.Station st : chosen) l.slots.add(st.id);
+                    store.lists.add(l);
+                    store.activeList = store.lists.size() - 1;
+                    store.save();
+                    selecting = false;
+                    picked.clear();
+                    a.render();
+                    dlg.dismiss();
                 })
-                .setNegativeButton("ביטול", null)
-                .show();
+                .setNegativeButton("ביטול", null).show();
     }
 
     private void refill() {
@@ -180,7 +178,17 @@ final class DirectoryScreen {
             for (Store.Freq f : st.freqs) if (RadioCore.formatFreq(f.raw).startsWith(q)) hit = true;
             if (hit) shown.add(st);
         }
-        title.setText("כל התחנות · " + all.size());
+        if (selecting) {
+            title.setText("בחר תחנות · " + picked.size());
+            newList.setText(picked.isEmpty() ? "סמן תחנות" : "צור רשימה");
+            newList.setAlpha(picked.isEmpty() ? 0.5f : 1f);
+            close.setText("ביטול");
+        } else {
+            title.setText("כל התחנות · " + all.size());
+            newList.setText("+ רשימה");
+            newList.setAlpha(1f);
+            close.setText("סגור");
+        }
         sortChip.setText(byFreq ? "לפי תדר" : "לפי שם");
         adapter.notifyDataSetChanged();
     }
@@ -195,7 +203,8 @@ final class DirectoryScreen {
         c.setPadding(dp(20), dp(14), dp(12), dp(14));
         c.setMinimumHeight(dp(112));
         Glass.Panel bg = new Glass.Panel(dp(16), Math.max(1, dp(1)));
-        if (playing) bg.glow = acc;
+        boolean ticked = selecting && picked.contains(st.id);
+        if (selecting ? ticked : playing) bg.glow = acc;
         c.setBackground(bg);
 
         LinearLayout top = new LinearLayout(a);
@@ -205,7 +214,17 @@ final class DirectoryScreen {
         g.setShape(GradientDrawable.OVAL);
         g.setColor(st.colorValue() | 0xFF000000);
         dot.setBackground(g);
-        top.addView(dot, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        if (selecting) {
+            // a round tick box in place of the colour dot
+            TextView box = Glass.text(a, ticked ? "✓" : "", 20, "semibold", ticked ? Glass.ACC_INK : Glass.INK);
+            box.setGravity(Gravity.CENTER);
+            GradientDrawable bx = new GradientDrawable();
+            bx.setShape(GradientDrawable.OVAL);
+            bx.setColor(ticked ? acc : 0);
+            bx.setStroke(Math.max(1, dp(2)), ticked ? acc : Glass.DIM);
+            box.setBackground(bx);
+            top.addView(box, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        } else top.addView(dot, new LinearLayout.LayoutParams(dp(12), dp(12)));
         // a Hebrew name from the national map when the station only sends Latin letters
         String heb = hebrew(st);
         TextView name = Glass.text(a, heb != null ? heb : st.label(), 21, "semibold", playing ? acc : Glass.INK);
@@ -231,7 +250,7 @@ final class DirectoryScreen {
             if (!store.stations.containsKey(st.id)) shown.remove(st);
             adapter.notifyDataSetChanged();
         }));
-        top.addView(more, new LinearLayout.LayoutParams(dp(52), dp(44)));
+        if (!selecting) top.addView(more, new LinearLayout.LayoutParams(dp(52), dp(44)));
         c.addView(top, new LinearLayout.LayoutParams(-1, -2));
         if (heb != null) {
             TextView sent = Glass.text(a, st.label(), 14, "regular", Glass.DIM);
@@ -246,13 +265,16 @@ final class DirectoryScreen {
         LinearLayout freqs = new LinearLayout(a);
         freqs.setGravity(Gravity.CENTER_VERTICAL);
         int n = 0;
-        for (Store.Freq f : st.freqs) {
+        // the frequencies worth trying here first; the rest of the country's only counted
+        List<Store.Freq> here = st.candidates();
+        for (Store.Freq f : here) {
             if (n++ >= 3) break;
             boolean now = playing && f.raw == ctl.core.freq;
             freqs.addView(freqChip(f, now, acc), chipLp(n > 1));
         }
-        if (st.freqs.size() > 3) {
-            TextView more2 = Glass.text(a, "+" + (st.freqs.size() - 3), 15, "regular", Glass.DIM);
+        int shownN = Math.min(3, here.size());
+        if (st.freqs.size() > shownN) {
+            TextView more2 = Glass.text(a, "+" + (st.freqs.size() - shownN), 15, "regular", Glass.DIM);
             freqs.addView(more2, chipLp(true));
         }
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
@@ -260,13 +282,18 @@ final class DirectoryScreen {
         c.addView(freqs, fl);
 
         c.setOnClickListener(v -> {
+            if (selecting) {
+                if (!picked.remove(st.id)) picked.add(st.id);
+                refill();
+                return;
+            }
             // like the buttons: a tap plays it, a tap on the playing one goes to its next frequency
             Store.Station now = ctl.currentStation();
             if (now != null && now.id.equals(st.id) && st.candidates().size() > 1) ctl.nextFrequencyOfCurrent();
             else ctl.play(st);
             c.postDelayed(adapter::notifyDataSetChanged, 1200);
         });
-        c.setOnLongClickListener(v -> { a.stationMenu(st, adapter::notifyDataSetChanged); return true; });
+        c.setOnLongClickListener(v -> { if (!selecting) a.stationMenu(st, adapter::notifyDataSetChanged); return true; });
         c.setContentDescription(st.label());
         return c;
     }

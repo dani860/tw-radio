@@ -258,6 +258,8 @@ public final class Store {
     public String installId = "";
     /** Hide stations whose RDS code says they are registered outside Israel (country digit ≠ 4). */
     public boolean israelOnly = false;
+    /** The first-start steps (Wizard) were gone through or skipped. */
+    public boolean wizardDone = false;
     public boolean inFront = false;
     /** Lower the radio while navigation speaks (best effort; percent of the normal volume). */
     public boolean duckNav = false;
@@ -820,6 +822,7 @@ public final class Store {
         root.put("userName", userName);
         root.put("installId", installId);
         root.put("israelOnly", israelOnly);
+        root.put("wizardDone", wizardDone);
         root.put("rmBuiltIn", new JSONArray(removedBuiltIn));
         root.put("builtInV", builtInVersion);
         root.put("inFront", inFront);
@@ -987,6 +990,7 @@ public final class Store {
         userName = root.optString("userName", "");
         installId = root.optString("installId", "");
         israelOnly = root.optBoolean("israelOnly", false);
+        wizardDone = root.optBoolean("wizardDone", false);
         JSONArray rb = root.optJSONArray("rmBuiltIn");
         if (rb != null) for (int i = 0; i < rb.length(); i++) removedBuiltIn.add(rb.optString(i));
         builtInVersion = root.optInt("builtInV", 0);

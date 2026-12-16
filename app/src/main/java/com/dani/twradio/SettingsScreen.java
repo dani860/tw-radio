@@ -42,11 +42,13 @@ final class SettingsScreen {
         else if (preview instanceof ClassicView) ((ClassicView) preview).render();
         if (preview != null) preview.invalidate();
     }
-    private int tab = 0;
+    /** Kept between openings, so Settings reopens where it was (e.g. after a theme change). */
+    private static int tab = 0;
 
-    private static final String[] TABS = {"מראה", "קליטה", "שמע", "שליטה", "נתונים", "מתקדם"};
-    private static final String[] TAB_LINES = {"ערכה, צבע, זוהר ותנועה", "AF, LOC, מעבר תדר", "הנמכה בזמן ניווט",
-            "הגה, הדלקה, כפתור חזור", "גיבוי ושחזור", "אבחון, יומן, גרסה"};
+    // Five subjects; every setting lives in exactly one of them.
+    private static final String[] TABS = {"תחנות ורשימות", "קליטה", "מראה", "רכב והפעלה", "עזרה ונתונים"};
+    private static final String[] TAB_LINES = {"סריקה, תחנות מובנות, ישראליות", "AF, LOC, מעבר תדר", "ערכה, צבע, זוהר ותנועה",
+            "הגה, הדלקה, הנמכה בניווט", "יומן, גיבוי, התחלה מחדש"};
 
     SettingsScreen(MainActivity a, Controller ctl, Theme t) {
         this.a = a;
@@ -152,12 +154,11 @@ final class SettingsScreen {
         list.removeAllViews();
         previewActive(false); preview = null;
         switch (tab) {
-            case 0: look(); break;
+            case 0: stations(); break;
             case 1: reception(); break;
-            case 2: sound(); break;
-            case 3: control(); break;
-            case 4: data(); break;
-            default: advanced();
+            case 2: look(); break;
+            case 3: control(); divider(); sound(); break;
+            default: advanced(); divider(); data();
         }
     }
 
@@ -232,9 +233,23 @@ final class SettingsScreen {
         toggle("REG: גרסה אזורית", "להישאר בגרסה האזורית של התחנה", core.regOn(), on -> core.setReg(on));
         toggle("מעבר אוטומטי לתדר חזק יותר", "כשהקליטה אובדת, האפליקציה עוברת לתדר אחר של התחנה", store.autoFollow,
                 on -> { store.autoFollow = on; store.save(); });
+        note("שם לתדר בלי שם מגיע ממפת התדרים הארצית לפי האזור שלך, ומסומן \"כנראה\" עד שהתחנה עצמה מאשרת.");
+    }
+
+    private void stations() {
+        action("סריקה", "בודקת מה נקלט אצלך; כל תדר מתחבר לתחנה שלו", () -> { dlg.dismiss(); a.confirmScan(); });
+        action("כל התחנות", "כולל התחנות המובנות. שם אפשר גם לבחור תחנות לרשימה חדשה", () -> { dlg.dismiss(); a.showDirectory(); });
         toggle("רק תחנות ישראליות", "לפי קוד התחנה (RDS): תחנה שרשומה מחוץ לישראל לא תופיע בסריקה וברשימות. תחנה בלי קוד תמיד נשארת", store.israelOnly,
                 on -> { store.israelOnly = on; store.save(); });
-        note("שם לתדר בלי שם מגיע ממפת התדרים הארצית לפי האזור שלך, ומסומן \"כנראה\" עד שהתחנה עצמה מאשרת.");
+        int gone = store.removedBuiltIn.size();
+        action("החזרת התחנות המובנות", gone == 0 ? "כל התחנות המובנות נמצאות" : gone + " תחנות מובנות נמחקו; להחזיר אותן",
+                () -> {
+                    store.restoreBuiltIn();
+                    a.toastDialog("התחנות המובנות חזרו ל\"כל התחנות\".");
+                    fill();
+                });
+        note("התחנות הישראליות המוכרות שמורות באפליקציה מההתחלה, עם השמות וכל התדרים. תחנה שמחקת לא חוזרת לבד.");
+        note("רשימה לפי אזור: לחיצה ארוכה על שם הרשימה ← \"להפעיל לבד כשאני באזור הזה\".");
     }
 
     private void sound() {
@@ -285,6 +300,7 @@ final class SettingsScreen {
         action("יומן תקשורת", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
         action("מדריך קצר", "איך משתמשים בכל דבר במסך", () -> a.showGuide());
         action("בדיקת גרסה חדשה", "גרסה " + versionName(), () -> a.checkUpdate());
+        action("צעדי ההתחלה מחדש", "אשף הפתיחה: בדיקה, הרשאות, תחנות ומראה", () -> { dlg.dismiss(); a.startWizard(); });
     }
 
     private void askOverlay() {

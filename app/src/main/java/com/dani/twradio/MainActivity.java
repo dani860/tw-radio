@@ -49,12 +49,19 @@ public class MainActivity extends Activity implements Controller.UiListener {
         core.connect();
         ctl = Controller.get(this);
         store = ctl.store;
+        wizard = new Wizard(this, ctl);
         applyTheme();
         buildUi();
         render();
         if (store.loadProblem != null) { toastDialog(store.loadProblem); store.loadProblem = null; }
         if (showLastCrash()) return;
-        if (!store.diagOffered) { offerDiagnostics(); return; }
+        if (!store.diagOffered) {
+            // a new install: the first-start steps (an older install already had its welcome)
+            store.diagOffered = true;
+            store.save();
+            wizard.start();
+            return;
+        }
         try {
             // The welcome comes once, and only on a unit with a radio (not on a PC emulator).
             android.content.SharedPreferences sp = getSharedPreferences("radio", MODE_PRIVATE);
@@ -193,10 +200,16 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
+    /** The first-start steps; also run again from Settings → עזרה ונתונים. */
+    Wizard wizard;
+
+    void startWizard() { wizard.start(); }
+
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
         LocationTracker.get().start(this);
+        if (req == Wizard.REQ_PERM && wizard != null) wizard.afterPermissions();
     }
 
     private void applyTheme() {
@@ -243,6 +256,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     protected void onResume() {
         super.onResume();
         WakeReturn.get(this).onResume(this);
+        if (wizard != null) wizard.onResume();
         if (core.simulation()) Toast.makeText(this, "מצב סימולציה: רדיו מדומה, לא אמיתי", Toast.LENGTH_SHORT).show();
         ctl.addUi(this);
         core.setForeground(true);
@@ -325,6 +339,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     void render() {
         if (ctl.scanResult != null && !ctl.scanning && scanDialog == null) offerScanList();
+        if (wizard != null) wizard.tick(scanDialog != null);
         if (skin != null) skin.render();
     }
 
@@ -619,6 +634,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (wizard != null) wizard.onActivityResult(req);
         if (req != REQ_RESTORE || res != RESULT_OK || data == null || data.getData() == null) return;
         final String json;
         try {
@@ -977,9 +993,12 @@ public class MainActivity extends Activity implements Controller.UiListener {
         if (ctl.scanning) { ctl.stopScan(); return; }
         new Glass.Builder(this)
                 .setTitle("איזו סריקה?")
-                .setMessage("מהירה: כדקה וחצי. השמות של התחנות מגיעים אחר כך, כשמאזינים להן.\n\n"
-                        + "עמוקה: כ-3 עד 5 דקות. הרדיו מחכה בכל תחנה לשם שלה, ובסוף כל השמות מוכנים.\n\n"
-                        + "הרשימות שלך לא ישתנו: התוצאה תוצע כרשימה חדשה.")
+                .setMessage("הסריקה בודקת אילו תחנות נקלטות אצלך. תחנות ישראליות מוכרות כבר שמורות באפליקציה, "
+                        + "ותדר שנמצא בסריקה מתחבר אליהן לבד.\n\n"
+                        + "מהירה (כדקה וחצי): מוצאת את התדרים. מספיקה כמעט תמיד.\n\n"
+                        + "עמוקה (3 עד 5 דקות): מחכה בכל תחנה לשם ולקוד שהיא משדרת. "
+                        + "כך גם תחנות שלא מוכרות לאפליקציה יקבלו שם ויתחברו נכון, וכל תדר יתחבר לתחנה שלו בוודאות.\n\n"
+                        + "הרשימות שלך לא ישתנו: בסוף תבחר אם לשמור את התוצאה.")
                 .setPositiveButton("מהירה", (d, w) -> ctl.startScan(false))
                 .setNeutralButton("עמוקה, עם שמות", (d, w) -> ctl.startScan(true))
                 .setNegativeButton("ביטול", null)
