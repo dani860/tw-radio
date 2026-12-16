@@ -427,7 +427,22 @@ public final class Controller implements RadioCore.Listener {
         final int raw = core.freq;
         if (autoJoined.contains(raw) || unnamedDismissed.contains(raw)) return;
         Store.Station cur = currentStation();
-        if (cur != null && (cur.hasRds() || !cur.customName.isEmpty())) return;   // already someone's
+        if (cur != null && cur.hasRds()) return;   // already someone's
+        if (cur != null && !cur.customName.isEmpty()) {
+            // joined earlier only by name (build 58: "כאן מורשת" apart from MORESH@J): now to the real station
+            int c2 = Seed.piOfName(cur.customName);
+            Store.Station real = c2 != 0 ? store.byPi(c2) : null;
+            if (real == null || real == cur) return;
+            autoJoined.add(raw);
+            String before2;
+            try { before2 = store.toJson(); } catch (Exception e) { before2 = null; }
+            store.merge(real, cur);
+            store.save();
+            core.log(raw + " (" + cur.customName + ") merged into " + real.label() + " by its code");
+            changed();
+            for (UiListener l : new ArrayList<>(ui)) l.onAutoJoined(RadioCore.formatFreq(raw) + " חובר ל" + real.label() + " · מהרשימה המובנית", before2);
+            return;
+        }
         int code = Seed.pi(raw);
         String guess = Seed.guess(raw);
         if (code == 0 && guess != null) code = Seed.piOfName(guess);   // by the name's code
