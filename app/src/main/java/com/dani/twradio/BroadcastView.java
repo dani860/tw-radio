@@ -938,8 +938,8 @@ final class BroadcastView extends View {
                 text(c, fq, tr, ly, 19 * fs, fMed, lit ? k(Color.WHITE) : k(0xCCE0E9F3), Paint.Align.RIGHT);
                 float px = tr - fw - 10 * fs;
                 // more frequencies of the same station: "+2"
-                if (st.freqs.size() > 1) {
-                    String more = "+" + (st.freqs.size() - 1);
+                if (st.candidates().size() > 1) {
+                    String more = "+" + (st.candidates().size() - 1);
                     tp.setTypeface(fReg);
                     tp.setTextSize(16 * fs);
                     float mw = tp.measureText(more);

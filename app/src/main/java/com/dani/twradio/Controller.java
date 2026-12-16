@@ -215,7 +215,8 @@ public final class Controller implements RadioCore.Listener {
     public int[] frequencyCounter() {
         Store.Station st = currentStation();
         if (st == null || st.freqs.size() < 2) return null;
-        List<Store.Freq> r = st.ranked();
+        List<Store.Freq> r = st.candidates();
+        if (r.size() < 2) return null;
         Store.Freq here = st.findNear(core.freq);
         int idx = here == null ? -1 : r.indexOf(here);
         return new int[]{idx + 1, r.size()};
@@ -236,7 +237,7 @@ public final class Controller implements RadioCore.Listener {
         store.currentStationId = st.id;
         store.save();
         core.takeAudio();
-        final List<Store.Freq> cands = st.ranked();
+        final List<Store.Freq> cands = st.candidates();
         setStatus("מכוון ל-" + st.label() + "…");
         tryCandidate(st, cands, 0);
     }
@@ -279,7 +280,8 @@ public final class Controller implements RadioCore.Listener {
     public void nextFrequencyOfCurrent() {
         Store.Station st = currentStation();
         if (st == null || st.freqs.size() < 2) return;
-        List<Store.Freq> r = st.ranked();
+        List<Store.Freq> r = st.candidates();
+        if (r.size() < 2) return;
         Store.Freq here = st.findNear(core.freq);
         int idx = here == null ? -1 : r.indexOf(here);
         final int next = (idx + 1) % r.size();
@@ -298,7 +300,7 @@ public final class Controller implements RadioCore.Listener {
         if (id == null) return;
         slotPlayedId = id;
         Store.Station cur = currentStation();
-        if (cur != null && cur.id.equals(id) && cur.freqs.size() > 1 && !busy) { nextFrequencyOfCurrent(); return; }
+        if (cur != null && cur.id.equals(id) && cur.candidates().size() > 1 && !busy) { nextFrequencyOfCurrent(); return; }
         play(store.stations.get(id));
     }
 
@@ -873,6 +875,15 @@ public final class Controller implements RadioCore.Listener {
                 store.attachFreq(known, f);
                 st = known;
                 core.log("scan: " + raw + " joined to " + known.label() + " (known code)");
+            }
+            if (st == null) {
+                Store.Station b = store.builtInAt(f);
+                if (b != null) {
+                    // no RDS here, but the built-in map has a station on this frequency
+                    store.markGood(b, f);
+                    st = b;
+                    core.log("scan: " + raw + " is " + b.label() + " (built-in map)");
+                }
             }
             if (st == null) st = store.observe(f, "", 0, core.isAm());
         }

@@ -802,7 +802,7 @@ final class ClassicView extends View {
             Store.Freq fr = st == null ? null : st.find(raw);
             int level = fr == null ? 0 : Math.round(Store.bars(fr) * 4 / 5f);
             look.key(c, k, slot, st, chosen, isCur && !chosen,
-                    st == null ? 0 : st.freqs.size() - 1, level, st == null ? "" : RadioCore.formatFreq(raw));
+                    st == null ? 0 : st.candidates().size() - 1, level, st == null ? "" : RadioCore.formatFreq(raw));
             if (x + keyW < b.left || x > b.right) continue;
             final int sl = slot;
             final boolean playing = isCur;

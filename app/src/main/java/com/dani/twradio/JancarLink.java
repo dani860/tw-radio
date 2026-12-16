@@ -62,6 +62,7 @@ final class JancarLink implements RadioLink {
             openRadio();
             core.linkUp();
             requestState();
+            if (RadioCore.isFmRaw(core.freq)) stockService(null, core.freq);   // opens the sound
         }
 
         @Override public void onServiceDisconnected(ComponentName n) {
@@ -187,33 +188,23 @@ final class JancarLink implements RadioLink {
     private int tuneGen;
 
     /**
-     * IRadio.setFreq first (fast); a moment later the real frequency is read back. Only if
-     * the tuner did not move is the stock app's service asked too (on some firmwares only it
-     * moves the tuner). Starting that service on every press made the buttons slow.
+     * IRadio.setFreq moves the tuner at once, and the stock app's service is told the same
+     * frequency right after. On the friend's unit (AC8227L, 2026-12-16) the sound comes only
+     * through that service: build 48 always told it and played; from build 52 it was told only
+     * when setFreq failed, the tuner moved but nothing was heard. A burst of presses tells it
+     * once, the last frequency, so the buttons stay quick.
      */
     @Override public void tune(final int raw) {
         final int g = ++tuneGen;
         call(3, toJancar(raw));
+        if (RadioCore.isFmRaw(raw)) main.postDelayed(() -> { if (g == tuneGen) stockService(null, raw); }, 150);
         main.postDelayed(() -> {
             if (g != tuneGen) return;
             int f = call(4);
-            if (f > 0 && fromJancar(f) == raw) { core.onFrequency(raw); core.changed(); return; }
-            if (RadioCore.isFmRaw(raw)) {
-                if (!stockTunes) core.log("Jancar: setFreq did not move the tuner, using the stock service");
-                stockTunes = true;
-                stockService(null, raw);
-            }
-            main.postDelayed(() -> {
-                if (g != tuneGen) return;
-                int f2 = call(4);
-                core.onFrequency(f2 > 0 ? fromJancar(f2) : raw);
-                core.changed();
-            }, 500);
-        }, 250);
+            core.onFrequency(f > 0 ? fromJancar(f) : raw);
+            core.changed();
+        }, 500);
     }
-
-    /** Learned: this firmware needs the stock service to move the tuner. */
-    private boolean stockTunes;
 
     private int seekFrom;
 
@@ -224,6 +215,8 @@ final class JancarLink implements RadioLink {
         main.postDelayed(() -> {
             if (core.freq == seekFrom && core.isAm() == false)
                 stockService(up ? "fmradio.seek.next" : "fmradio.seek.previous", 0);
+            else if (RadioCore.isFmRaw(core.freq))
+                stockService(null, core.freq);   // keeps the sound on the new station
         }, 2500);
     }
 
@@ -237,8 +230,10 @@ final class JancarLink implements RadioLink {
     /** Distance mode true = far stations (DX), so LOC on = distance mode off. */
     @Override public void setLoc(boolean on) { callBool(33, !on); flag(0x08, on); core.changed(); }
 
+    /** Open, unmute, and wake the stock service on the current frequency: it opens the sound. */
     @Override public void takeAudio() {
         if (!opened) openRadio(); else call(29);
+        if (RadioCore.isFmRaw(core.freq)) stockService(null, core.freq);
     }
 
     @Override public void radioOff() {

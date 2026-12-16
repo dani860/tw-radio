@@ -262,7 +262,7 @@ final class DirectoryScreen {
         c.setOnClickListener(v -> {
             // like the buttons: a tap plays it, a tap on the playing one goes to its next frequency
             Store.Station now = ctl.currentStation();
-            if (now != null && now.id.equals(st.id) && st.freqs.size() > 1) ctl.nextFrequencyOfCurrent();
+            if (now != null && now.id.equals(st.id) && st.candidates().size() > 1) ctl.nextFrequencyOfCurrent();
             else ctl.play(st);
             c.postDelayed(adapter::notifyDataSetChanged, 1200);
         });

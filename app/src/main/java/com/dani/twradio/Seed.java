@@ -190,4 +190,49 @@ public final class Seed {
         double dx = (lon2 - lon1) * 111.2 * Math.cos(Math.toRadians((lat1 + lat2) / 2));
         return Math.sqrt(dx * dx + dy * dy);
     }
+
+    // ------------------------------------------------------------------
+    // Built-in stations: the map above turned into stations the app has from the very first
+    // start (name, code when known, every frequency), so a quick scan already lands on named,
+    // joined stations. Same code = one station; with no code, same name = one station.
+
+    static final class Entry {
+        final String name; final int pi;
+        final java.util.TreeSet<Integer> freqs = new java.util.TreeSet<>();
+        Entry(String name, int pi) { this.name = name; this.pi = pi; }
+        /** Key remembered when the user deletes it, so it does not come back. */
+        String key() { return pi != 0 ? String.format(java.util.Locale.US, "PI:%04X", pi) : "N:" + name; }
+    }
+
+    /** Built-in stations, in a stable order. */
+    static java.util.List<Entry> catalogue() {
+        java.util.LinkedHashMap<String, Entry> by = new java.util.LinkedHashMap<>();
+        for (Region r : REGIONS)
+            for (Map.Entry<Integer, String> e : new java.util.TreeMap<>(r.freqs).entrySet()) put(by, e.getValue(), e.getKey());
+        for (Map.Entry<Integer, String> e : new java.util.TreeMap<>(NAMES).entrySet()) put(by, e.getValue(), e.getKey());
+        for (Map.Entry<Integer, Integer> e : new java.util.TreeMap<>(PI).entrySet()) {
+            for (Entry en : by.values()) if (en.pi == e.getValue()) { en.freqs.add(e.getKey()); break; }
+        }
+        return new java.util.ArrayList<>(by.values());
+    }
+
+    private static void put(java.util.Map<String, Entry> by, String name, int raw) {
+        int pi = piOfName(name);
+        String k = pi != 0 ? "PI:" + pi : "N:" + name;
+        Entry en = by.get(k);
+        if (en == null) { en = new Entry(name, pi); by.put(k, en); }
+        en.freqs.add(raw);
+    }
+
+    /**
+     * Worth trying here: in our region's table, or anywhere when we do not know where we are.
+     * Frequencies from the map that were never heard are tried only when this says so, so a
+     * button does not walk through the whole country's transmitters.
+     */
+    static boolean likelyHere(int raw) {
+        LocationTracker lt = LocationTracker.get();
+        if (!lt.valid()) return true;
+        Region r = regionAt(lt.lat, lt.lon);
+        return r == null || r.taken(raw);
+    }
 }

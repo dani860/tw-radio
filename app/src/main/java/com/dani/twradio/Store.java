@@ -58,7 +58,12 @@ public final class Store {
         public int piMs;
         /** Score per ~2 km location cell (see LocationTracker), most recently used last. */
         public final Map<String, Integer> cells = new LinkedHashMap<>();
+        /** Came from the built-in map and was never heard yet (not an echo to fold away). */
+        public boolean fromMap;
         Freq(int raw) { this.raw = raw; }
+
+        /** From the map and never heard: a real transmitter somewhere, maybe not here. */
+        public boolean mapOnly() { return fromMap && lastOk == 0 && score == 0 && cells.isEmpty(); }
 
         /** Heard well here (RDS confirmed). */
         void good() {
@@ -120,6 +125,8 @@ public final class Store {
         public int pi;
         public boolean am;
         public int color = 0;  // 0 = automatic
+        /** Set on a station that came from the built-in map (its key in {@link Seed.Entry}). */
+        public String builtIn = "";
         public final List<String> aliases = new ArrayList<>();
         public final List<Freq> freqs = new ArrayList<>();
         /** Neighbour frequencies joined into a real one (heard there only as its echo). Kept,
@@ -168,6 +175,17 @@ public final class Store {
             return l;
         }
 
+        /**
+         * The frequencies worth trying here, best first: heard ones, and map ones that belong
+         * to this region. Never empty when the station has a frequency; at most 5.
+         */
+        public List<Freq> candidates() {
+            List<Freq> out = new ArrayList<>();
+            for (Freq f : ranked()) if (!f.mapOnly() || Seed.likelyHere(f.raw)) out.add(f);
+            if (out.isEmpty()) out = ranked();
+            return out.size() > 5 ? new ArrayList<>(out.subList(0, 5)) : out;
+        }
+
         public int bestFreq() {
             List<Freq> r = ranked();
             return r.isEmpty() ? 0 : r.get(0).raw;
@@ -209,6 +227,11 @@ public final class Store {
     // ---------------- data ----------------
 
     public final Map<String, Station> stations = new LinkedHashMap<>();
+    /** Built-in stations the user deleted (by key): they are not added again. */
+    public final java.util.Set<String> removedBuiltIn = new java.util.TreeSet<>();
+    /** Version of the built-in map last added (see {@link #addBuiltIn}). */
+    public int builtInVersion = 0;
+    static final int BUILT_IN_VERSION = 1;
     public final List<PresetList> lists = new ArrayList<>();
     public int activeList = 0;
     public boolean autoFollow = false;
@@ -293,6 +316,7 @@ public final class Store {
             }
         }
         fixUp();
+        if (builtInVersion < BUILT_IN_VERSION && !saveBlocked) addBuiltIn();
         main.postDelayed(this::dailyBackup, 15000);
     }
 
@@ -300,6 +324,7 @@ public final class Store {
 
     private void clearAll() {
         stations.clear();
+        removedBuiltIn.clear();
         lists.clear();
         keyMap.clear();
         scannedAreas.clear();
@@ -403,6 +428,7 @@ public final class Store {
             while (j + 1 < all.size()) {
                 Freq next = all.get(j + 1);
                 if (!RadioCore.isFmRaw(next.raw) || next.raw - all.get(j).raw > NEAR) break;
+                if (next.mapOnly() || all.get(j).mapOnly()) break;   // the map's transmitters stay apart
                 boolean real = !placeholders.contains(next);
                 if (real && lastReal != null && !heardTogether(lastReal, next)) break;
                 if (real) lastReal = next;
@@ -505,6 +531,8 @@ public final class Store {
             if (!o.hasRds()) {
                 o.freqs.remove(f);
                 if (o.freqs.isEmpty()) {
+                    if (st.customName.isEmpty()) st.customName = o.customName;
+                    if (st.builtIn.isEmpty()) st.builtIn = o.builtIn;
                     stations.remove(o.id);
                     renameRefs(o.id, st.id);
                 }
@@ -628,10 +656,65 @@ public final class Store {
     }
 
     public void deleteStation(String id) {
-        stations.remove(id);
+        Station gone = stations.remove(id);
+        if (gone != null && !gone.builtIn.isEmpty()) removedBuiltIn.add(gone.builtIn);
         for (PresetList l : lists)
             { for (int i = 0; i < l.size(); i++) if (id.equals(l.get(i))) l.slots.set(i, null); l.trim(); }
         save();
+    }
+
+    /**
+     * Adds the built-in stations from the map (Seed): a station already known by its code or
+     * name gets the map's name (if it has none of its own) and the missing frequencies; an
+     * unnamed entry on one of its frequencies joins it. Deleted ones are skipped.
+     */
+    public void addBuiltIn() {
+        for (Seed.Entry en : Seed.catalogue()) {
+            if (removedBuiltIn.contains(en.key())) continue;
+            Station st = en.pi != 0 ? byPi(en.pi) : null;
+            if (st == null) for (Station s : stations.values())
+                if (en.key().equals(s.builtIn) || en.name.equals(s.customName)) { st = s; break; }
+            if (st == null) {
+                st = new Station();
+                st.id = en.pi != 0 ? String.format(Locale.US, "PI:%04X", en.pi) : "B:" + en.name;
+                st.pi = en.pi;
+                stations.put(st.id, st);
+            }
+            st.builtIn = en.key();
+            if (st.customName.isEmpty()) st.customName = en.name;
+            for (int raw : en.freqs) {
+                if (st.find(raw) != null || st.ghosts.contains(raw)) continue;
+                Station bare = stations.get("F:" + raw);
+                if (bare != null && bare != st && !bare.hasRds() && bare.customName.isEmpty()) {
+                    merge(st, bare);
+                    if (st.find(raw) != null) continue;
+                }
+                Freq f = new Freq(raw);
+                f.fromMap = true;
+                st.freqs.add(f);
+            }
+        }
+        builtInVersion = BUILT_IN_VERSION;
+        save();
+    }
+
+    /** Brings back every built-in station the user deleted. */
+    public void restoreBuiltIn() {
+        removedBuiltIn.clear();
+        addBuiltIn();
+    }
+
+    /** The built-in station on this frequency, preferring the one the map names here. */
+    public Station builtInAt(int raw) {
+        raw = snap(raw);
+        String guess = Seed.guess(raw);
+        Station any = null;
+        for (Station s : stations.values()) {
+            if (s.builtIn.isEmpty() || s.find(raw) == null) continue;
+            if (guess != null && guess.equals(s.customName)) return s;
+            if (any == null) any = s;
+        }
+        return any;
     }
 
     public List<Station> sortedStations() {
@@ -684,6 +767,7 @@ public final class Store {
             o.put("pi", s.pi);
             o.put("am", s.am);
             o.put("color", s.color);
+            if (!s.builtIn.isEmpty()) o.put("bi", s.builtIn);
             JSONArray al = new JSONArray();
             for (String a : s.aliases) al.put(a);
             o.put("aliases", al);
@@ -696,6 +780,7 @@ public final class Store {
                 if (f.stereoAt > 0) fo.put("st", f.stereoAt);
                 if (!f.otherHere.isEmpty()) fo.put("oh", new JSONArray(f.otherHere));
                 if (f.piMs > 0) fo.put("pm", f.piMs);
+                if (f.fromMap) fo.put("m", 1);
                 if (!f.cells.isEmpty()) {
                     JSONObject co = new JSONObject();
                     for (Map.Entry<String, Integer> e : f.cells.entrySet()) co.put(e.getKey(), (int) e.getValue());
@@ -735,6 +820,8 @@ public final class Store {
         root.put("userName", userName);
         root.put("installId", installId);
         root.put("israelOnly", israelOnly);
+        root.put("rmBuiltIn", new JSONArray(removedBuiltIn));
+        root.put("builtInV", builtInVersion);
         root.put("inFront", inFront);
         root.put("duckNav", duckNav);
         root.put("duckPercent", duckPercent);
@@ -787,6 +874,9 @@ public final class Store {
         returnToApp = tmp.returnToApp;
         userName = tmp.userName;
         israelOnly = tmp.israelOnly;
+        removedBuiltIn.clear();
+        removedBuiltIn.addAll(tmp.removedBuiltIn);
+        builtInVersion = tmp.builtInVersion;
         duckNav = tmp.duckNav;
         duckPercent = tmp.duckPercent;
         scannedAreas.clear();
@@ -794,6 +884,7 @@ public final class Store {
         offeredAreas.clear();
         offeredAreas.addAll(tmp.offeredAreas);
         fixUp();
+        if (builtInVersion < BUILT_IN_VERSION) addBuiltIn();
         saveBlocked = false;
         saveNow();
     }
@@ -803,14 +894,22 @@ public final class Store {
 
     /** Several stations can have a frequency (different areas): the one that is not "someone else here" first. */
     public Station byFreqHere(int raw) {
-        Station other = null, bare = null;
+        Station other = null, bare = null, mapped = null, guessed = null;
+        String guess = null;
+        boolean guessDone = false;
         for (Station s : stations.values()) {
             Freq f = s.find(raw);
             if (f == null) continue;
             if (!s.hasRds() && s.customName.isEmpty()) { bare = s; continue; } // a named station wins
-            if (!f.takenHere()) return s;
-            other = s;
+            if (f.takenHere()) { other = s; continue; }
+            if (!f.mapOnly()) return s;                    // heard here: it is this one
+            // only the built-in map says so: the map's station for this region wins
+            if (!guessDone) { guess = Seed.guess(raw); guessDone = true; }
+            if (guess != null && guess.equals(s.customName)) guessed = s;
+            else if (mapped == null) mapped = s;
         }
+        if (guessed != null) return guessed;
+        if (mapped != null) return mapped;
         return other != null ? other : bare;
     }
 
@@ -834,6 +933,7 @@ public final class Store {
             st.pi = o.optInt("pi", 0);
             st.am = o.optBoolean("am", false);
             st.color = o.optInt("color", 0);
+            st.builtIn = o.optString("bi", "");
             JSONArray al = o.optJSONArray("aliases");
             if (al != null) for (int j = 0; j < al.length(); j++) st.aliases.add(al.optString(j, ""));
             JSONArray fa = o.optJSONArray("f");
@@ -846,6 +946,7 @@ public final class Store {
                 JSONArray oh = fo.optJSONArray("oh");
                 if (oh != null) for (int k = 0; k < oh.length(); k++) f.otherHere.add(oh.optString(k));
                 f.piMs = fo.optInt("pm", 0);
+                f.fromMap = fo.optInt("m", 0) == 1;
                 JSONObject co = fo.optJSONObject("c");
                 if (co != null) {
                     java.util.Iterator<String> it = co.keys();
@@ -886,6 +987,9 @@ public final class Store {
         userName = root.optString("userName", "");
         installId = root.optString("installId", "");
         israelOnly = root.optBoolean("israelOnly", false);
+        JSONArray rb = root.optJSONArray("rmBuiltIn");
+        if (rb != null) for (int i = 0; i < rb.length(); i++) removedBuiltIn.add(rb.optString(i));
+        builtInVersion = root.optInt("builtInV", 0);
         inFront = root.optBoolean("inFront", false);
         duckNav = root.optBoolean("duckNav", false);
         duckPercent = root.optInt("duckPercent", 30);
