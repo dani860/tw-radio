@@ -71,6 +71,7 @@ final class MainScreen {
     private FxViews.IconView scanIcon;
     private String lastCards = "";
     private BroadcastView broadcast;
+    private ClassicView classic;
 
     MainScreen(MainActivity a, Controller ctl, Theme t) {
         this.a = a;
@@ -148,6 +149,10 @@ final class MainScreen {
             broadcast.render();
             return broadcast;
         }
+        // the seven classic themes: each on its own layout, drawn whole, with the controls of "שידור"
+        classic = new ClassicView(a, ctl, T.id, Theme.isNight(store));
+        classic.render();
+        if (classic != null) return classic;
 
         FrameLayout root = new FrameLayout(a);
         if (is(Theme.FUTURE_ID)) {
@@ -669,6 +674,7 @@ final class MainScreen {
     // =================================================================
     void render() {
         if (broadcast != null) { broadcast.render(); return; }
+        if (classic != null) { classic.render(); return; }
         if (presets == null) return;
         Store.Station cur = ctl.currentStation();
 
@@ -894,7 +900,10 @@ final class MainScreen {
         if (st != null) Toast.makeText(a, "נשמר בכפתור " + (slot + 1) + ": " + st.label(), Toast.LENGTH_SHORT).show();
     }
 
-    void setActive(boolean on) { if (broadcast != null) broadcast.setActive(on); }
+    void setActive(boolean on) {
+        if (broadcast != null) broadcast.setActive(on);
+        if (classic != null) classic.setActive(on);
+    }
 
     void leave() { }
 

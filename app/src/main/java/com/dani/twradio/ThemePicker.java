@@ -22,9 +22,11 @@ final class ThemePicker {
     interface OnPick { void pick(Theme t); }
 
     private static Bitmap broadcastShot;
+    private static final java.util.Map<String, Bitmap> classicShots = new java.util.HashMap<>();
 
     static View grid(MainActivity a, Controller ctl, String currentId, int columns, OnPick cb) {
         broadcastShot = null;   // drawn again with today's colours
+        classicShots.clear();
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -84,6 +86,28 @@ final class ThemePicker {
         return broadcastShot;
     }
 
+    /** A classic theme's real screen, in today's light, drawn once, small. */
+    private static Bitmap classicShot(MainActivity a, Controller ctl, String id) {
+        Bitmap b = classicShots.get(id);
+        if (b != null) return b;
+        try {
+            ClassicView v = new ClassicView(a, ctl, id, Theme.isNight(ctl.store));
+            v.setPreview(true);
+            int w = 1280, h = 720;
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            v.layout(0, 0, w, h);
+            Bitmap big = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            v.draw(new Canvas(big));
+            b = Bitmap.createScaledBitmap(big, 480, 270, true);
+            big.recycle();
+            classicShots.put(id, b);
+        } catch (Throwable e) {
+            RadioCore.get().log("theme shot " + id + ": " + e);
+        }
+        return b;
+    }
+
     static final class Thumb extends View {
         private final MainActivity a;
         private final Controller ctl;
@@ -120,7 +144,10 @@ final class ThemePicker {
             if (Theme.BROADCAST.equals(t.id)) {
                 Bitmap b = shot(a, ctl);
                 if (b != null) c.drawBitmap(b, null, r, p);
-            } else sketch(c, w, h);
+            } else {
+                Bitmap b = classicShot(a, ctl, t.id);
+                if (b != null) c.drawBitmap(b, null, r, p); else sketch(c, w, h);
+            }
             c.restore();
             p.setShader(null);
             p.setStyle(Paint.Style.STROKE);

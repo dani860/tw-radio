@@ -176,6 +176,15 @@ final class SettingsScreen {
             a.showSettings();
         }), new LinearLayout.LayoutParams(-1, -2));
         divider();
+        int dnNow = 0;
+        for (int i = 0; i < Theme.DAY_NIGHT_ORDER.length; i++) if (Theme.DAY_NIGHT_ORDER[i] == store.dayNight) dnNow = i;
+        choice("יום / לילה", "\"כמו המסך\" עוקב אחרי מצב הלילה של המערכת", Theme.DAY_NIGHT_NAMES, dnNow, v -> {
+            store.dayNight = Theme.DAY_NIGHT_ORDER[v];
+            store.save();
+            dlg.dismiss();
+            a.rebuild();
+            a.showSettings();
+        });
         if (broadcast) {
             swatches("צבע הדגשה", "המחוג, הכפתור שמתנגן, הלשונית הפעילה",
                     new int[]{0xFF38E1FF, 0xFFFF9A3C, 0xFFA64BFF, 0xFF5BE39B, 0xFFFF5470, 0xFFF2F6FA},
@@ -193,13 +202,6 @@ final class SettingsScreen {
             toggle("תדר גדול יותר", "התדר במרכז המסך, עוד יותר גדול", store.bigFreq,
                     on -> { store.bigFreq = on; changed(); });
         } else {
-            String[] dn = {"אוטומטי לפי השעה", "יום", "לילה"};
-            action("יום / לילה", dn[store.dayNight], () -> {
-                store.dayNight = (store.dayNight + 1) % 3;
-                store.save();
-                dlg.dismiss();
-                a.rebuild();
-            });
             toggle("אנימציות", "תנועה עדינה בכפתורים ובמעברים", store.animations, on -> { store.animations = on; store.save(); });
             note("ההתאמה האישית המלאה (צבע, זוהר, תנועה, גדלים) שייכת לערכת \"שידור\".");
         }

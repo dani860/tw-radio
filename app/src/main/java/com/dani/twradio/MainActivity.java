@@ -41,6 +41,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Theme.systemNight = systemNight(getResources().getConfiguration());
         installCrashCatcher();
         startForegroundService(new Intent(this, RadioService.class));
         core = RadioCore.get();
@@ -215,9 +216,22 @@ public class MainActivity extends Activity implements Controller.UiListener {
         core.setForeground(true);
         core.takeAudio();
         NavDuck.get(this).apply(store);
+        Theme.systemNight = systemNight(getResources().getConfiguration());
         if (builtNight != Theme.isNight(store)) rebuild();
         render();
         if (skin != null) skin.setActive(true);
+    }
+
+    /** The screen went dark or light (the system's night mode): follow it if asked to. */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        Theme.systemNight = systemNight(c);
+        if (skin != null && builtNight != Theme.isNight(store)) rebuild();
+    }
+
+    static boolean systemNight(android.content.res.Configuration c) {
+        return (c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
     @Override

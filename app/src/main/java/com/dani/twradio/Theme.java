@@ -67,13 +67,21 @@ public final class Theme {
         return t;
     }
 
-    /** dayNight: 0 automatic by the hour, 1 always day, 2 always night. */
+    /** The system's own night mode (dark theme, or the car's lights where the unit ties them). */
+    public static volatile boolean systemNight = false;
+
+    /** dayNight: 0 by the hour, 1 always day, 2 always night, 3 like the screen (the system's night mode). */
     public static boolean isNight(Store st) {
         if (st.dayNight == 1) return false;
         if (st.dayNight == 2) return true;
+        if (st.dayNight == 3) return systemNight;
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         return h < 6 || h >= 19;
     }
+
+    /** Settings order of the day / night choice, as stored values. */
+    public static final int[] DAY_NIGHT_ORDER = {3, 0, 1, 2};
+    public static final String[] DAY_NIGHT_NAMES = {"כמו המסך", "לפי השעה", "יום", "לילה"};
 
     public static Theme byId(String id) {
         for (Theme t : ALL) if (t.id.equals(id)) return t;
