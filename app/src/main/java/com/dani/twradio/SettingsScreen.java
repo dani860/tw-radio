@@ -279,6 +279,8 @@ final class SettingsScreen {
                     .setPositiveButton("שמור", (d, w) -> { store.userName = e.getText().toString().trim(); store.save(); })
                     .setNegativeButton("ביטול", null).show();
         });
+        toggle("סימולציה (למפתחים בלבד)", "רדיו מדומה עם תחנות, שמות וטקסט, לבדיקת המסכים במחשב בלי רדיו אמיתי. לא לרכב", RadioCore.get().simulation(),
+                on -> RadioCore.get().setSimulation(on));
         action("אבחון הרדיו", "בדיקה של כל הפקודות מול הרדיו", () -> a.startActivity(new Intent(a, DiagActivity.class)));
         action("יומן תקשורת", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
         action("מדריך קצר", "איך משתמשים בכל דבר במסך", () -> a.showGuide());

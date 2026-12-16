@@ -15,7 +15,8 @@ import java.util.TreeMap;
 /**
  * The radio as the rest of the app sees it: its state (frequency, RDS, flags) and what
  * can be asked of it (tune, seek, AF …). How that is said to the hardware is the job of
- * a {@link RadioLink}, chosen by the kind of unit: {@link TopWayLink} or {@link FytLink}.
+ * a {@link RadioLink}, chosen by the kind of unit: {@link TopWayLink}, {@link FytLink},
+ * {@link JancarLink}, or the developer's pretend radio {@link SimLink}.
  */
 public final class RadioCore {
 
@@ -101,7 +102,36 @@ public final class RadioCore {
         }
     }
 
+    // ---------- developer simulation ----------
+
+    private static final String DEV_PREFS = "twradio_dev";
+
+    /** True when the pretend radio ({@link SimLink}) is on. Remembered between starts. */
+    public boolean simulation() {
+        return app != null && app.getSharedPreferences(DEV_PREFS, Context.MODE_PRIVATE).getBoolean("simulate", false);
+    }
+
+    /** Turns the pretend radio on or off, and reconnects through the right link at once. */
+    public synchronized void setSimulation(boolean on) {
+        if (app == null || on == simulation()) return;
+        app.getSharedPreferences(DEV_PREFS, Context.MODE_PRIVATE).edit().putBoolean("simulate", on).apply();
+        log("simulation " + (on ? "on" : "off"));
+        if (link != null) link.close();
+        link = null;
+        connected = false;
+        radioOn = sourceIsRadio = false;
+        statusFlags = 0;
+        rdsFlags = 0;
+        onFrequency(0);
+        notifyChanged();
+        connect();
+    }
+
     private RadioLink chooseLink() {
+        if (simulation()) {
+            log("radio link: SIMULATION (developer mode)");
+            return new SimLink(this);
+        }
         String kind = app == null ? Platform.TOPWAY : Platform.kind(app);
         if (Platform.JANCAR.equals(kind) && app != null) {
             log("radio link: Jancar");

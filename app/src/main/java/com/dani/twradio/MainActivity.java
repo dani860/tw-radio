@@ -243,6 +243,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     protected void onResume() {
         super.onResume();
         WakeReturn.get(this).onResume(this);
+        if (core.simulation()) Toast.makeText(this, "מצב סימולציה: רדיו מדומה, לא אמיתי", Toast.LENGTH_SHORT).show();
         ctl.addUi(this);
         core.setForeground(true);
         core.takeAudio();
