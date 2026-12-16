@@ -39,6 +39,12 @@ interface RadioLink {
     /** The radio screen came to the front / left it. */
     void setForeground(boolean fg);
 
+    /** True when a direct tune always lands (no stepping fallback): FYT, Jancar. */
+    default boolean directTrusted() { return false; }
+
+    /** True when the unit reports "seeking" in statusFlags 0x80 while a seek runs. */
+    default boolean reportsSeeking() { return false; }
+
     /** A raw TopWay message (diagnostics only). Other links ignore it. */
     void raw(int what, int a1, int a2, int argc);
 }

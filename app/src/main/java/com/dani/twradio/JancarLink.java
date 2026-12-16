@@ -50,6 +50,8 @@ final class JancarLink implements RadioLink {
 
     @Override public String name() { return Platform.JANCAR; }
 
+    @Override public boolean directTrusted() { return true; }
+
     // ---------- connection ----------
 
     private final ServiceConnection conn = new ServiceConnection() {
@@ -182,10 +184,36 @@ final class JancarLink implements RadioLink {
         core.changed();
     }
 
-    @Override public void tune(int raw) {
-        if (RadioCore.isFmRaw(raw)) stockService(null, raw);
+    private int tuneGen;
+
+    /**
+     * IRadio.setFreq first (fast); a moment later the real frequency is read back. Only if
+     * the tuner did not move is the stock app's service asked too (on some firmwares only it
+     * moves the tuner). Starting that service on every press made the buttons slow.
+     */
+    @Override public void tune(final int raw) {
+        final int g = ++tuneGen;
         call(3, toJancar(raw));
+        main.postDelayed(() -> {
+            if (g != tuneGen) return;
+            int f = call(4);
+            if (f > 0 && fromJancar(f) == raw) { core.onFrequency(raw); core.changed(); return; }
+            if (RadioCore.isFmRaw(raw)) {
+                if (!stockTunes) core.log("Jancar: setFreq did not move the tuner, using the stock service");
+                stockTunes = true;
+                stockService(null, raw);
+            }
+            main.postDelayed(() -> {
+                if (g != tuneGen) return;
+                int f2 = call(4);
+                core.onFrequency(f2 > 0 ? fromJancar(f2) : raw);
+                core.changed();
+            }, 500);
+        }, 250);
     }
+
+    /** Learned: this firmware needs the stock service to move the tuner. */
+    private boolean stockTunes;
 
     private int seekFrom;
 

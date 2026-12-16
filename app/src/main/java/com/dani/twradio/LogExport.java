@@ -29,6 +29,21 @@ public final class LogExport {
         return write(c, name, "text/plain", build(c, diagReport, now));
     }
 
+    /** The log as text, and the file name it would get. */
+    public static String text(Context c, String diagReport) { return build(c, diagReport, System.currentTimeMillis()); }
+
+    public static String name() {
+        return String.format(Locale.US, "twradio-log-%tY%<tm%<td-%<tH%<tM%<tS.txt", System.currentTimeMillis());
+    }
+
+    /** Writes text to a place the user picked (Storage Access Framework). */
+    public static void writeTo(Context c, Uri uri, String text) throws Exception {
+        try (java.io.OutputStream os = c.getContentResolver().openOutputStream(uri)) {
+            if (os == null) throw new java.io.IOException("cannot open");
+            os.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
     /** Saves a backup of all stations, lists and settings as JSON. */
     public static String backup(Context c) throws Exception {
         long now = System.currentTimeMillis();

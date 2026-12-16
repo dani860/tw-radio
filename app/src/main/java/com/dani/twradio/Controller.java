@@ -132,6 +132,12 @@ public final class Controller implements RadioCore.Listener {
 
     private void directThenStep(final int raw, final int g, final Callback cb) {
         if (core.freq == raw) { finishTune(g, true, cb); return; }
+        if (core.directTrusted()) {
+            // FYT / Jancar: a direct tune lands; never fall back to stepping (that took seconds)
+            core.directTune(raw);
+            waitFor(() -> core.freq == raw, 1500, g, ok -> finishTune(g, true, cb));
+            return;
+        }
         if (store.directTuneWorks == 0) { stepTo(raw, g, 0, 0, cb); return; }
         final int before = core.freq;
         core.directTune(raw);
@@ -760,12 +766,12 @@ public final class Controller implements RadioCore.Listener {
                 if (f <= scanPrev) { core.log("scan: wrapped at " + f); endScan(g); return; }
                 scanPrev = f;
                 // Deep scan: wait only for the PI (about a second), not for the name.
-                waitFor(() -> core.pi != 0 || core.freq != f, core.isAm() ? 10 : 1300, g, x -> {
+                waitFor(() -> core.pi != 0 || core.freq != f, core.isAm() ? 10 : 900, g, x -> {
                     if (core.freq != f) { core.post(() -> seekNext(g), 100); return; }
                     scanStop(f);
                     setStatus("סריקה: " + RadioCore.formatFreq(f) + " · נמצאו " + scanFound.size());
                     if (scanFound.size() >= 60) { endScan(g); return; }
-                    core.post(() -> seekNext(g), 200);
+                    core.post(() -> seekNext(g), 60);
                 });
             });
         });
@@ -816,11 +822,14 @@ public final class Controller implements RadioCore.Listener {
                 if (g != gen) return;
                 long quiet = SystemClock.elapsedRealtime() - core.lastFreqChange;
                 boolean seeking = (core.statusFlags & 0x80) != 0;
-                if ((!seeking && quiet >= 500) || quiet >= 1500) then.run();
-                else core.post(this, 100);
+                // a unit that reports "seeking" is trusted as soon as it stops; others need a quiet moment
+                boolean settled = core.reportsSeeking() ? (!seeking && quiet >= 250) || quiet >= 1200
+                        : (!seeking && quiet >= 600) || quiet >= 1500;
+                if (settled) then.run();
+                else core.post(this, 50);
             }
         };
-        core.post(r, 200);
+        core.post(r, 100);
     }
 
     private void endScan(int g) {

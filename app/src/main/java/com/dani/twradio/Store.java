@@ -210,6 +210,8 @@ public final class Store {
     public boolean iconLabels = true;
     /** Car started again: come back to this app if it was on screen when the car stopped. */
     public boolean returnToApp = true;
+    /** The first-run offer to send a diagnostics log was shown. */
+    public boolean diagOffered = false;
     public boolean inFront = false;
     /** Lower the radio while navigation speaks (best effort; percent of the normal volume). */
     public boolean duckNav = false;
@@ -706,6 +708,7 @@ public final class Store {
         root.put("bigFreq", bigFreq);
         root.put("iconLabels", iconLabels);
         root.put("returnToApp", returnToApp);
+        root.put("diagOffered", diagOffered);
         root.put("inFront", inFront);
         root.put("duckNav", duckNav);
         root.put("duckPercent", duckPercent);
@@ -851,6 +854,7 @@ public final class Store {
         bigFreq = root.optBoolean("bigFreq", false);
         iconLabels = root.optBoolean("iconLabels", true);
         returnToApp = root.optBoolean("returnToApp", true);
+        diagOffered = root.optBoolean("diagOffered", false);
         inFront = root.optBoolean("inFront", false);
         duckNav = root.optBoolean("duckNav", false);
         duckPercent = root.optInt("duckPercent", 30);

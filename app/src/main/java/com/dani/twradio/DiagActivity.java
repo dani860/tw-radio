@@ -2,6 +2,7 @@ package com.dani.twradio;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -78,6 +79,8 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
         setContentView(root);
         Glass.restyle(root);
         render();
+        firstRun = getIntent().getBooleanExtra(EXTRA_FIRST, false);
+        if (firstRun && !diag.running) root.postDelayed(diag::start, 600);
     }
 
     @Override
@@ -106,7 +109,11 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
 
     @Override public void onUpdate() { render(); }
 
-    @Override public void onDone() { render(); }
+    @Override public void onDone() {
+        render();
+        // first run: the check is done, now the log goes to the developer
+        if (firstRun) { firstRun = false; export(); }
+    }
 
     private void render() {
         if (list == null) return;
@@ -144,7 +151,67 @@ public class DiagActivity extends Activity implements Diagnostics.Listener {
         }
     }
 
+    static final String EXTRA_FIRST = "firstRun";
+    private static final int REQ_SAVE = 21;
+    private boolean firstRun;
+    private String pendingText;
+
+    /** Saving the log: a place the user picks, the Download folder, or sharing it. */
     private void export() {
+        final String text = LogExport.text(this, diag.startedAt > 0 ? diag.report() : null);
+        String[] items = {"שמור במקום שאבחר (למשל דיסק און קי)", "שמור בתיקיית ההורדות", "שלח / שתף (וואטסאפ, מייל, בלוטות׳…)"};
+        new Glass.Builder(this)
+                .setTitle(firstRun ? "שליחת היומן למפתח" : "שמירת היומן")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) pickPlace(text);
+                    else if (w == 1) saveDownloads();
+                    else share(text);
+                })
+                .show();
+    }
+
+    private void pickPlace(String text) {
+        try {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TITLE, LogExport.name());
+            pendingText = text;
+            startActivityForResult(i, REQ_SAVE);
+        } catch (Exception e) {
+            // some units have no file picker: fall back to the Download folder
+            saveDownloads();
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_SAVE || res != RESULT_OK || data == null || data.getData() == null || pendingText == null) return;
+        String msg;
+        try {
+            LogExport.writeTo(this, data.getData(), pendingText);
+            msg = "היומן נשמר. אפשר לשלוח אותו למפתח.";
+        } catch (Exception e) {
+            msg = "שמירת היומן נכשלה: " + e;
+        }
+        pendingText = null;
+        new Glass.Builder(this).setMessage(msg).setPositiveButton("אישור", null).show();
+    }
+
+    private void share(String text) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, "יומן אבחון רדיו · " + android.os.Build.MODEL);
+            i.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(i, "שליחת היומן"));
+        } catch (Exception e) {
+            new Glass.Builder(this).setMessage("אין במכשיר אפליקציה לשליחה. אפשר לשמור את היומן לקובץ.")
+                    .setPositiveButton("אישור", null).show();
+        }
+    }
+
+    private void saveDownloads() {
         String msg;
         try {
             String where = LogExport.save(this, diag.startedAt > 0 ? diag.report() : null);

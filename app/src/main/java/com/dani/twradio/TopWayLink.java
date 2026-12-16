@@ -44,6 +44,8 @@ final class TopWayLink implements RadioLink {
 
     @Override public String name() { return Platform.TOPWAY; }
 
+    @Override public boolean reportsSeeking() { return true; }
+
     @Override public synchronized boolean open() {
         if (tw != null) return true;
         try {

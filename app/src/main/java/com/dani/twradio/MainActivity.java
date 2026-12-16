@@ -54,6 +54,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         render();
         if (store.loadProblem != null) { toastDialog(store.loadProblem); store.loadProblem = null; }
         if (showLastCrash()) return;
+        if (!store.diagOffered) { offerDiagnostics(); return; }
         try {
             // The welcome comes once, and only on a unit with a radio (not on a PC emulator).
             android.content.SharedPreferences sp = getSharedPreferences("radio", MODE_PRIVATE);
@@ -64,6 +65,24 @@ public class MainActivity extends Activity implements Controller.UiListener {
         } catch (Exception e) {
             core.log("start: " + e);
         }
+    }
+
+    /**
+     * First start: offer a short check of this unit and to send its log to the developer,
+     * so every kind of car unit can be supported. Asked once.
+     */
+    private void offerDiagnostics() {
+        store.diagOffered = true;
+        store.save();
+        new Glass.Builder(this)
+                .setTitle("שליחת יומן אבחון למפתח")
+                .setMessage("כדי שהרדיו יעבוד טוב גם במולטימדיה שלך, כדאי להריץ בדיקה קצרה (כחצי דקה) ולשלוח למפתח את היומן.\n\n"
+                        + "ביומן: סוג המכשיר, איך הרדיו הגיב, התחנות שנקלטו ואזור כללי (לא כתובת). "
+                        + "בסוף תבחר איפה לשמור אותו (למשל דיסק און קי) או איך לשלוח.")
+                .setPositiveButton("להריץ בדיקה", (d, w) ->
+                        startActivity(new Intent(this, DiagActivity.class).putExtra(DiagActivity.EXTRA_FIRST, true)))
+                .setNegativeButton("לא עכשיו", (d, w) -> askLocation())
+                .show();
     }
 
     /** If the app crashes, the details are kept and shown (and can be copied) on the next start. */

@@ -53,6 +53,8 @@ final class FytLink implements RadioLink {
 
     @Override public String name() { return Platform.FYT; }
 
+    @Override public boolean directTrusted() { return true; }
+
     // ---------- connection ----------
 
     private final ServiceConnection conn = new ServiceConnection() {

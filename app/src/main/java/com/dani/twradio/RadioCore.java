@@ -158,6 +158,8 @@ public final class RadioCore {
     public void write(int what, int a1) { if (link != null) link.raw(what, a1, 0, 2); }
 
     public boolean isTopWay() { return link instanceof TopWayLink; }
+    public boolean directTrusted() { return link != null && link.directTrusted(); }
+    public boolean reportsSeeking() { return link != null && link.reportsSeeking(); }
 
     public void requestState() { if (link != null) link.requestState(); }
     public void takeAudio() { keepPlaying = true; if (link != null) link.takeAudio(); }
