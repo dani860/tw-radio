@@ -51,6 +51,8 @@ final class JancarLink implements RadioLink {
     @Override public String name() { return Platform.JANCAR; }
 
     @Override public boolean directTrusted() { return true; }
+    /** "scan start" / "scan end" (callbacks 6 and 7) bracket every seek. */
+    @Override public boolean reportsSeeking() { return true; }
 
     // ---------- connection ----------
 
@@ -207,18 +209,36 @@ final class JancarLink implements RadioLink {
     }
 
     private int seekFrom;
+    /** The service said "scan start" for the current seek: it is moving, no fallback needed. */
+    private boolean seekStarted;
 
+    /**
+     * scanUp/scanDown(1). While it runs the service reports every frequency it passes
+     * (callback 5, onScanResult) and "scan end" when it stops; the stop's frequency is read
+     * then. Only a seek that never started falls back to the stock service. (Friend's unit,
+     * 2026-12-16: these reports were ignored, the app thought the seek had not moved, and
+     * a scan found one station.)
+     */
     @Override public void seek(boolean up) {
+        tuneGen++;                     // a stock-service tune still on its way must not undo the seek
         seekFrom = core.freq;
+        seekStarted = false;
         call(up ? 8 : 9, 1);
-        // if the tuner did not move, the stock service is asked instead
         main.postDelayed(() -> {
-            if (core.freq == seekFrom && core.isAm() == false)
+            if (!seekStarted && core.freq == seekFrom && !core.isAm())
                 stockService(up ? "fmradio.seek.next" : "fmradio.seek.previous", 0);
-            else if (RadioCore.isFmRaw(core.freq))
-                stockService(null, core.freq);   // keeps the sound on the new station
         }, 2500);
     }
+
+    /** After a seek has stopped and stayed: the stock service is told where, so the sound follows. */
+    private void soundAfterSeek() {
+        final int at = core.freq;
+        main.postDelayed(() -> {
+            if ((core.statusFlags & 0x80) == 0 && core.freq == at && RadioCore.isFmRaw(at)) stockService(null, at);
+        }, 1200);
+    }
+
+    private long lastProgressDraw;
 
     @Override public void step(boolean up) { call(12, up ? 1 : -1); }
     @Override public void browseScan() { call(10); }
@@ -267,7 +287,8 @@ final class JancarLink implements RadioLink {
                 String s = null;
                 switch (code) {
                     case 1: case 4: a = data.readInt(); break;                       // freq
-                    case 9: a = data.readInt(); b = data.readInt(); break;           // freq, strength
+                    case 5: case 9: a = data.readInt(); b = data.readInt(); break;   // freq, strength (5: while scanning)
+                    case 23: a = data.readInt(); b = data.readInt(); break;          // pi, freq (+ pty, tp, ta)
                     case 21: case 22: a = data.readInt(); b = data.readInt(); s = data.readString(); break; // pi, freq, text
                     case 29: a = data.readInt(); b = data.readInt(); break;          // freq, stereo
                     case 6: case 7: case 8: a = data.readInt(); break;               // scanAll flag
@@ -298,8 +319,30 @@ final class JancarLink implements RadioLink {
                 break;
             case 2: core.radioOn = true; core.log("< jancar power on"); break;
             case 3: core.radioOn = false; core.log("< jancar power off"); break;
-            case 6: flag(0x80, true); core.log("< jancar scan start"); break;
-            case 7: case 8: flag(0x80, false); core.log("< jancar scan end"); break;
+            case 5: {
+                // the tuner passing a frequency while it seeks: follow it, quietly
+                int f = fromJancar(a);
+                if (f > 0) core.onFrequency(f);
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastProgressDraw < 150) return;
+                lastProgressDraw = now;
+                break;
+            }
+            case 6: seekStarted = true; flag(0x80, true); core.log("< jancar scan start"); break;
+            case 7: case 8: {
+                flag(0x80, false);
+                int f = call(4);
+                if (f > 0) core.onFrequency(fromJancar(f));
+                core.log("< jancar scan end at " + (f > 0 ? RadioCore.formatFreq(fromJancar(f)) : "?"));
+                soundAfterSeek();
+                break;
+            }
+            case 23:
+                if (a != 0 && (a & 0xFFFF) != core.pi) {
+                    core.onPi(a & 0xFFFF);
+                    core.log("< jancar PI " + Integer.toHexString(a & 0xFFFF));
+                }
+                break;
             case 9: break;   // signal strength, very frequent: not logged
             case 21:
                 if (a != 0) core.onPi(a & 0xFFFF);
