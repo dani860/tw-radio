@@ -121,7 +121,7 @@ public final class LogExport {
         sb.append(String.format(Locale.US, "TwRadio %s · %tF %<tT%n", ver, now));
         sb.append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(" · board ").append(Build.BOARD)
-                .append(" · Android ").append(Build.VERSION.RELEASE)
+                .append(" · Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")")
                 .append(" · build ").append(Build.DISPLAY).append('\n');
         sb.append(Platform.report(c));
         sb.append(String.format(Locale.US, "radio: connected=%b band=%d freq=%d ps=\"%s\" pi=%04X flags=0x%02X rds=0x%02X%n",

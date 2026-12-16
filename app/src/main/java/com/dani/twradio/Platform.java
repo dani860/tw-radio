@@ -88,12 +88,54 @@ final class Platform {
         else kind = UNKNOWN;
 
         sb.append("kind: ").append(kind).append('\n');
+        if (UNKNOWN.equals(kind)) sb.append(scan(c));
         sb.append("props: ").append(props.isEmpty() ? "-" : String.join(" · ", props)).append('\n');
         sb.append("packages: ").append(pkgs.isEmpty() ? "-" : String.join(" ", pkgs)).append('\n');
         sb.append("classes: ").append(classes.isEmpty() ? "-" : String.join(" ", classes))
                 .append(" · fytToolkit=").append(fytToolkit)
                 .append(" · broadcastradio=").append(bcRadio).append('\n');
         report = sb.toString();
+    }
+
+    /**
+     * An unknown unit: list every installed package and system property that looks like
+     * it has to do with the radio or the car's MCU, so the next step can be found from a log.
+     */
+    private static String scan(Context c) {
+        StringBuilder sb = new StringBuilder();
+        String[] words = {"radio", "fm", "tuner", "mcu", "car", "auto", "xy", "syu", "tw.", "hct", "microntek", "autochips",
+                "ac8227", "canbus", "can.", "launcher", "jc", "yt", "service"};
+        try {
+            List<String> hits = new ArrayList<>();
+            for (android.content.pm.PackageInfo pi : c.getPackageManager().getInstalledPackages(0)) {
+                String n = pi.packageName.toLowerCase(java.util.Locale.ROOT);
+                if (n.startsWith("com.google") || n.startsWith("com.android.providers")) continue;
+                for (String w : words) if (n.contains(w)) { hits.add(pi.packageName); break; }
+            }
+            java.util.Collections.sort(hits);
+            sb.append("related packages: ").append(hits.isEmpty() ? "-" : String.join(" ", hits)).append('\n');
+        } catch (Throwable t) { sb.append("related packages: error ").append(t).append('\n'); }
+        try {
+            Process pr = Runtime.getRuntime().exec(new String[]{"getprop"});
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(pr.getInputStream()));
+            List<String> lines = new ArrayList<>();
+            String line;
+            while ((line = r.readLine()) != null && lines.size() < 80) {
+                String l = line.toLowerCase(java.util.Locale.ROOT);
+                if (l.contains("radio") && l.contains("gsm")) continue;
+                for (String w : new String[]{"radio", "fm", "tuner", "mcu", "xy", "syu", "autochips", "ac8227", "canbus", "customer", "platform", "hardware"})
+                    if (l.contains(w)) { lines.add(line.trim()); break; }
+            }
+            r.close();
+            sb.append("related props:\n");
+            for (String l : lines) sb.append("  ").append(l).append('\n');
+        } catch (Throwable t) { sb.append("related props: error ").append(t).append('\n'); }
+        // a few hardware device nodes radio services use
+        for (String dev : new String[]{"/dev/ttyMT1", "/dev/ttyMT2", "/dev/ttyMT3", "/dev/ttyS1", "/dev/ttyS3", "/dev/fm", "/dev/radio0", "/dev/mcu"}) {
+            java.io.File f = new java.io.File(dev);
+            if (f.exists()) sb.append("device ").append(dev).append(f.canRead() ? " (readable)" : "").append('\n');
+        }
+        return sb.toString();
     }
 
     private static String prop(String k) {
