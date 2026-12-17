@@ -302,6 +302,9 @@ final class ClassicView extends View {
         private static boolean night(Pal p) { return Color.luminance(p.bg0) < 0.3f; }
     }
 
+    /** Extra design width on a screen wider than 16:9 (Retro only, see onDraw). */
+    private float wideX;
+
     // =================================================================== frame
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
@@ -309,6 +312,10 @@ final class ClassicView extends View {
         float s = Math.min(w / DW, h / DH);
         scale = s;
         float ox = (w - DW * s) / 2f, oy = (h - DH * s) / 2f;
+        // Retro spreads over a wider screen instead of shrinking into its middle: the design
+        // gets the extra width (wideX) and places its parts by it
+        wideX = 0;
+        if (Theme.RETRO.equals(id) && w / s > DW + 1) { wideX = w / s - DW; ox = 0; }
         // the background fills the whole view
         drawBackdrop(c, w, h, ox, oy, s);
         c.save();
@@ -340,6 +347,30 @@ final class ClassicView extends View {
             default: drawModern(c, n);
         }
         c.restore();
+        if (Theme.RETRO.equals(id)) retroFrame(c, w, h, s);
+    }
+
+    /** A thin brass frame round the whole screen, whatever its size. */
+    private void retroFrame(Canvas c, float w, float h, float s) {
+        float t = Math.max(6, 11 * s), rad = 18 * s;
+        p.reset();
+        p.setAntiAlias(true);
+        p.setStyle(Paint.Style.STROKE);
+        // dark outer edge, the brass band (light from above), a dark inner line
+        p.setStrokeWidth(t);
+        p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xFFF2D38A, 0xFFB9852E, 0xFF8A5F1E, 0xFFC99A45},
+                new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+        r.set(t / 2, t / 2, w - t / 2, h - t / 2);
+        c.drawRoundRect(r, rad, rad, p);
+        p.setShader(null);
+        p.setStrokeWidth(Math.max(1, 1.5f * s));
+        p.setColor(0xCC2A1608);
+        r.set(t, t, w - t, h - t);
+        c.drawRoundRect(r, Math.max(2, rad - t), Math.max(2, rad - t), p);
+        p.setColor(0x80FFF2C8);
+        r.set(0.75f, 0.75f, w - 0.75f, h - 0.75f);
+        c.drawRoundRect(r, rad, rad, p);
+        p.setStyle(Paint.Style.FILL);
     }
 
     private void drawBackdrop(Canvas c, float w, float h, float ox, float oy, float s) {
@@ -347,16 +378,23 @@ final class ClassicView extends View {
         p.setAntiAlias(true);
         if (Theme.RETRO.equals(id) && art("retro/wood") != null) {
             Bitmap wood = art("retro/wood");
-            float k = Math.max(w / wood.getWidth(), h / wood.getHeight());
-            float ww = wood.getWidth() * k, wh = wood.getHeight() * k;
+            // the picture has small notches along its sides: leave 4% off each edge
+            int cx0 = Math.round(wood.getWidth() * 0.04f), cy0 = Math.round(wood.getHeight() * 0.03f);
+            Rect src = new Rect(cx0, cy0, wood.getWidth() - cx0, wood.getHeight() - cy0);
+            float k = Math.max(w / src.width(), h / src.height());
+            float ww = src.width() * k, wh = src.height() * k;
+            // a deeper, calmer wood than the raw picture (less orange, less shine)
             ColorMatrix m = new ColorMatrix();
-            float br = night ? 0.4f : 0.92f, ct = night ? 1f : 1.08f;
-            m.set(new float[]{br * ct, 0, 0, 0, 128 * (1 - ct) * br, 0, br * ct, 0, 0, 128 * (1 - ct) * br, 0, 0, br * ct, 0, 128 * (1 - ct) * br, 0, 0, 0, 1, 0});
+            m.setSaturation(0.82f);
+            float br = night ? 0.4f : 0.8f;
+            ColorMatrix dim = new ColorMatrix();
+            dim.setScale(br, br * 0.97f, br * 0.94f, 1);
+            m.postConcat(dim);
             ap.reset();
             ap.setFilterBitmap(true);
             ap.setColorFilter(new ColorMatrixColorFilter(m));
             dr.set((w - ww) / 2, (h - wh) / 2, (w + ww) / 2, (h + wh) / 2);
-            c.drawBitmap(wood, null, dr, ap);
+            c.drawBitmap(wood, src, dr, ap);
             // darker towards the edges
             p.setShader(new RadialGradient(w / 2, h * 0.42f, Math.max(w, h) * 0.62f, new int[]{0, 0, night ? 0x8C000000 : 0x38000000},
                     new float[]{0f, night ? 0.45f : 0.55f, 1f}, Shader.TileMode.CLAMP));
@@ -1307,10 +1345,12 @@ final class ClassicView extends View {
         if (art("retro/window") == null) { drawRetroDrawn(c, n); return; }
         final int INK = 0xFF3A2414, CREAM = 0xFFF3E6CC;
         final float dk = night ? 0.62f : 1f;
-        // no bezel round the screen: the wood (the backdrop) runs to every edge, whatever the screen's size
+        // the wood runs to every edge and a thin brass frame goes round the screen (retroFrame);
+        // on a screen wider than 16:9 the parts spread: e = extra width, h2 = half of it
+        final float e = wideX, h2 = e / 2;
 
         // top: brass plates, the stereo lamp, AF; the lists as leather tabs
-        float x = tools(c, 36, 28, 46, 19, frank7, CREAM, CREAM, 14, (cv, b, warn) -> {
+        float x = tools(c, 40, 30, 46, 19, frank7, CREAM, CREAM, 14, (cv, b, warn) -> {
             boolean down = pressedOn(b);
             nine(cv, art("retro/leather"), 22, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 12, true, artPaint(down ? 0.85f : 1f, 1f));
             if (warn) line(cv, b.left + 3, b.top + 3, b.right - 3, b.bottom - 3, 8, 0xFFFFAA3C, 2);
@@ -1331,20 +1371,20 @@ final class ClassicView extends View {
         tp.setLetterSpacing(0);
         tp.clearShadowLayer();
         add(ax - 8, 24, ax + aw + 8, 80, () -> ctl.setAfWanted(!core.afOn()), null);
-        lists(c, ax + aw + 30, 1244, 28, 46, 19, 18, frank7, frank4, 0xFFFFD9A0, alpha(CREAM, 0.82f),
+        lists(c, ax + aw + 30, 1240 + e, 30, 46, 19, 18, frank7, frank4, 0xFFFFD9A0, alpha(CREAM, 0.82f),
                 (cv, b, on) -> nine(cv, art(on ? "retro/leather_on" : "retro/leather"), 22, b.left, b.top, b.right, b.bottom, 12, true,
                         artPaint(on ? 1f : dk, 1f)),
                 (cv, b, on) -> nine(cv, art("retro/leather"), 22, b.left, b.top, b.right, b.bottom, 12, true, artPaint(dk, 1f)));
 
         // the name, engraved in cream on the wood
-        float nameLeft = 420;
-        float ns = fitSize(n.name, 48, frank7, 1220 - nameLeft);
+        float nameLeft = 420, nameR = 1220 + e;
+        float ns = fitSize(n.name, 48, frank7, nameR - nameLeft);
         tp.setShadowLayer(3, 0, 2, 0x99000000);
-        text(c, n.name, 1220, 140, ns, frank7, n.noConn ? 0xFFFFAA3C : (n.guess ? alpha(CREAM, 0.75f) : CREAM), Paint.Align.RIGHT);
+        text(c, n.name, nameR, 140, ns, frank7, n.noConn ? 0xFFFFAA3C : (n.guess ? alpha(CREAM, 0.75f) : CREAM), Paint.Align.RIGHT);
         tp.clearShadowLayer();
-        add(Math.max(nameLeft, 1220 - measure(n.name, ns, frank7)) - 8, 92, 1226, 150, this::nameTap, a::showFrequencies);
+        add(Math.max(nameLeft, nameR - measure(n.name, ns, frank7)) - 8, 92, nameR + 6, 150, this::nameTap, a::showFrequencies);
         if (!n.sub.isEmpty() && n.pill == null && !n.sub.startsWith("תדר נוסף"))
-            textFit(c, n.sub, 1220, 164, 17, frank4, alpha(CREAM, 0.82f), Paint.Align.RIGHT, 1220 - nameLeft);
+            textFit(c, n.sub, nameR, 164, 17, frank4, alpha(CREAM, 0.82f), Paint.Align.RIGHT, nameR - nameLeft);
         // the station's other frequency, or a suggestion, on a leather tab at the left
         String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
         if (tag != null) {
@@ -1357,8 +1397,9 @@ final class ClassicView extends View {
         }
 
         // the window: a warm light round it, the GPT window, our scale, the number, the needle
-        float L = 190, T = 172, R = 1090, B = 450;
-        blob(c, 640, (T + B) / 2, 560, 200, alpha(0xFFFFB45A, night ? 0.30f : 0.16f));
+        float L = 190, T = 172, R = 1090 + e, B = 470;
+        final float CX = 640 + h2;
+        blob(c, CX, (T + B) / 2, 560 + h2, 200, alpha(0xFFFFB45A, night ? 0.30f : 0.16f));
         p.reset();
         p.setAntiAlias(true);
         p.setColor(0x02000000);
@@ -1367,14 +1408,14 @@ final class ClassicView extends View {
         c.drawRoundRect(r, 30, 30, p);
         p.clearShadowLayer();
         nine(c, art("retro/window"), 46, L, T, R, B, 34, true, artPaint(night ? 0.95f : 1f, 1f));
-        for (float hx : new float[]{360, 640, 920}) blob(c, hx, T + 58, 110, 34, alpha(0xFFFFD68C, night ? 0.5f : 0.36f));
+        for (float hx : new float[]{360 + h2 / 2, CX, 920 + h2 * 1.5f}) blob(c, hx, T + 58, 110, 34, alpha(0xFFFFD68C, night ? 0.5f : 0.36f));
         // a soft shadow inside the glass
         p.reset();
         p.setShader(new LinearGradient(0, T + 30, 0, T + 64, 0x473C1E05, 0, Shader.TileMode.CLAMP));
         c.drawRect(L + 32, T + 30, R - 32, T + 64, p);
         p.setShader(null);
 
-        float il = L + 60, ir = R - 60, mid = 640, Y0 = T + 0.52f * (B - T);
+        float il = L + 60, ir = R - 60, mid = CX, Y0 = T + 0.52f * (B - T);
         boolean am = core.isAm();
         ppr = am ? 0.6f : 0.40f;
         int center = dragPreview > 0 ? dragPreview : (shownFreq > 0 ? shownFreq : (am ? 1053 : 9750));
@@ -1399,7 +1440,7 @@ final class ClassicView extends View {
         rulerRect.set(il, Y0 - 50, ir, B - 16);
         // the big number
         float fw = measure(n.freq, 96, frank7), uw = measure(n.unit, 30, frank4);
-        float fx = 640 - (fw + 10 + uw) / 2;
+        float fx = CX - (fw + 10 + uw) / 2;
         tp.setShadowLayer(0.5f, 0, 1, 0x99FFFAEB);
         text(c, n.freq, fx, T + 112, 96, frank7, INK, Paint.Align.LEFT);
         tp.clearShadowLayer();
@@ -1413,14 +1454,14 @@ final class ClassicView extends View {
         }
 
         // seek: the metal knobs; step: small brass plates under them
-        RectF kl = new RectF(30, 232, 174, 376), kr = new RectF(1106, 232, 1250, 376);
+        RectF kl = new RectF(30, 244, 174, 388), kr = new RectF(1106 + e, 244, 1250 + e, 388);
         for (RectF kb : new RectF[]{kl, kr}) {
             boolean down = pressedOn(kb);
             blob(c, kb.centerX(), kb.bottom - 6, 70, 16, 0x66000000);
             pic(c, art(kb == kl ? "retro/knob_l" : "retro/knob_r"), kb.left + (down ? 3 : 0), kb.top + (down ? 3 : 0), kb.right - (down ? 3 : 0), kb.bottom - (down ? 3 : 0),
                     artPaint((night ? 0.8f : 1f) * (down ? 0.88f : 1f), 1f));
         }
-        RectF sl = new RectF(46, 388, 158, 436), srr = new RectF(1122, 388, 1234, 436);
+        RectF sl = new RectF(46, 402, 158, 450), srr = new RectF(1122 + e, 402, 1234 + e, 450);
         for (RectF sb : new RectF[]{sl, srr}) {
             boolean down = pressedOn(sb);
             nine(c, art("retro/brass"), 22, sb.left, sb.top + (down ? 2 : 0), sb.right, sb.bottom + (down ? 2 : 0), 12, true, artPaint(dk * (down ? 0.85f : 1f), 1f));
@@ -1429,7 +1470,8 @@ final class ClassicView extends View {
         seekStepHits(kl, sl, kr, srr);
 
         // the cream keys (lit = amber)
-        strip(c, new RectF(47, 492, 1233, 616), 5, 1, 14, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        // the keys sit low, close to the frame (no empty band under them)
+        strip(c, new RectF(47, 512, 1233 + e, 648), 5 + (int) (e / 240), 1, 14, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             if (st == null) {
                 nine(cv, art("retro/key"), 60, b.left, b.top, b.right, b.bottom, 30, true, artPaint(night ? 0.55f : 0.9f, 0.6f));
                 text(cv, "+", b.centerX(), b.centerY() + 12, 36, frank4, alpha(INK, 0.6f), Paint.Align.CENTER);
@@ -1455,11 +1497,11 @@ final class ClassicView extends View {
         // where we are: a brass bar
         float max2 = maxScroll();
         if (max2 > 0) {
-            box(c, 540, 648, 740, 653, 3, 0x66000000);
+            box(c, 540 + h2, 670, 740 + h2, 675, 3, 0x66000000);
             float tw = Math.max(36, 200 * cols / (float) Math.max(cols, columns()));
             float pos = Math.max(0, Math.min(1, scroll / max2));
-            float tx = 540 + (200 - tw) * (1 - pos);
-            boxV(c, tx, 648, tx + tw, 653, 3, 0xFFF4D58E, 0xFFB9852E);
+            float tx = 540 + h2 + (200 - tw) * (1 - pos);
+            boxV(c, tx, 670, tx + tw, 675, 3, 0xFFF4D58E, 0xFFB9852E);
         }
     }
 
