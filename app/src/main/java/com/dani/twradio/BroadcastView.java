@@ -1066,7 +1066,8 @@ final class BroadcastView extends View {
                 String num = String.valueOf(slot + 1);
                 float numX = x + BW - 34 * fs - BH * 0.1f;
                 if (lit && !day) tp.setShadowLayer(14, 0, 0, hd);
-                float numW = text(c, num, numX, cy + 17 * fs, 48 * fs, fLight, lit ? k(Color.WHITE) : (day ? 0xD9283C55 : 0xD9E8F0F8), Paint.Align.RIGHT);
+                text(c, num, numX, cy + 17 * fs, 48 * fs, fLight, lit ? k(Color.WHITE) : (day ? 0xD9283C55 : 0xD9E8F0F8), Paint.Align.RIGHT);
+                float numW = tp.measureText(num);
                 tp.clearShadowLayer();
                 rx = numX - numW - 12 * fs;
                 // the name: larger, and when too long it fades out instead of "..."
