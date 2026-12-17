@@ -104,8 +104,8 @@ final class ClassicView extends View {
         this.core = ctl.core;
         this.store = ctl.store;
         this.id = themeId;
-        this.night = night;
-        this.P = Pal.of(themeId, night);
+        this.night = night && !Theme.RETRO.equals(themeId);   // retro has one look: bright
+        this.P = Pal.of(themeId, this.night);
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         Fonts.load(a);
         heebo2 = Fonts.get("heebo", 200); heebo3 = Fonts.get("heebo", 300); heebo4 = Fonts.get("heebo", 400);
@@ -157,6 +157,7 @@ final class ClassicView extends View {
         int panel, panelLine;
 
         static Pal of(String id, boolean night) {
+            if (Theme.RETRO.equals(id)) night = false;   // retro has no night look
             Pal p = new Pal();
             switch (id) {
                 case Theme.BASE: base(p, night); break;
@@ -349,7 +350,7 @@ final class ClassicView extends View {
             float k = Math.max(w / wood.getWidth(), h / wood.getHeight());
             float ww = wood.getWidth() * k, wh = wood.getHeight() * k;
             ColorMatrix m = new ColorMatrix();
-            float br = night ? 0.4f : 0.72f, ct = night ? 1f : 1.12f;
+            float br = night ? 0.4f : 0.92f, ct = night ? 1f : 1.08f;
             m.set(new float[]{br * ct, 0, 0, 0, 128 * (1 - ct) * br, 0, br * ct, 0, 0, 128 * (1 - ct) * br, 0, 0, br * ct, 0, 128 * (1 - ct) * br, 0, 0, 0, 1, 0});
             ap.reset();
             ap.setFilterBitmap(true);
@@ -357,7 +358,7 @@ final class ClassicView extends View {
             dr.set((w - ww) / 2, (h - wh) / 2, (w + ww) / 2, (h + wh) / 2);
             c.drawBitmap(wood, null, dr, ap);
             // darker towards the edges
-            p.setShader(new RadialGradient(w / 2, h * 0.42f, Math.max(w, h) * 0.62f, new int[]{0, 0, night ? 0x8C000000 : 0x61000000},
+            p.setShader(new RadialGradient(w / 2, h * 0.42f, Math.max(w, h) * 0.62f, new int[]{0, 0, night ? 0x8C000000 : 0x38000000},
                     new float[]{0f, night ? 0.45f : 0.55f, 1f}, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
@@ -1304,9 +1305,9 @@ final class ClassicView extends View {
         // no bezel round the screen: the wood (the backdrop) runs to every edge, whatever the screen's size
 
         // top: brass plates, the stereo lamp, AF; the lists as leather tabs
-        float x = tools(c, 36, 26, 50, 19, frank7, night ? 0xFF6A5030 : INK, night ? 0xFF6A5030 : INK, 14, (cv, b, warn) -> {
+        float x = tools(c, 36, 28, 46, 19, frank7, CREAM, CREAM, 14, (cv, b, warn) -> {
             boolean down = pressedOn(b);
-            nine(cv, art("retro/brass"), 22, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 12, true, artPaint(dk * (down ? 0.85f : 1f), 1f));
+            nine(cv, art("retro/leather"), 22, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 12, true, artPaint(down ? 0.85f : 1f, 1f));
             if (warn) line(cv, b.left + 3, b.top + 3, b.right - 3, b.bottom - 3, 8, 0xFFFFAA3C, 2);
         });
         x += 6;
