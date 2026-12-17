@@ -97,8 +97,7 @@ final class DirectoryScreen {
         head.addView(close, cl);
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(84)));
 
-        View line = new View(a);
-        line.setBackgroundColor(Glass.LINE);
+        View line = new View(a);   // space only, no line
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
         ll.bottomMargin = dp(16);
         root.addView(line, ll);
@@ -202,18 +201,15 @@ final class DirectoryScreen {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(20), dp(14), dp(12), dp(14));
         c.setMinimumHeight(dp(112));
-        Glass.Panel bg = new Glass.Panel(dp(16), Math.max(1, dp(1)));
+        // flat card; only the playing (or ticked) one is marked, with a tint of the accent
         boolean ticked = selecting && picked.contains(st.id);
-        if (selecting ? ticked : playing) bg.glow = acc;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor((selecting ? ticked : playing) ? Glass.mix(Glass.FACE_TOP, acc, Glass.skin.dark ? 0.18f : 0.12f) : Glass.FACE_TOP);
         c.setBackground(bg);
 
         LinearLayout top = new LinearLayout(a);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        View dot = new View(a);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(st.colorValue() | 0xFF000000);
-        dot.setBackground(g);
         if (selecting) {
             // a round tick box in place of the colour dot
             TextView box = Glass.text(a, ticked ? "✓" : "", 20, "semibold", ticked ? Glass.ACC_INK : Glass.INK);
@@ -224,16 +220,16 @@ final class DirectoryScreen {
             bx.setStroke(Math.max(1, dp(2)), ticked ? acc : Glass.DIM);
             box.setBackground(bx);
             top.addView(box, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        } else top.addView(dot, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        }
         // a Hebrew name from the national map when the station only sends Latin letters
         String heb = hebrew(st);
-        TextView name = Glass.text(a, heb != null ? heb : st.label(), 21, "semibold", playing ? acc : Glass.INK);
+        TextView name = Glass.text(a, heb != null ? heb : st.label(), 19, "semibold", Glass.INK);
         name.setSingleLine(true);
         name.setTextDirection(View.TEXT_DIRECTION_RTL);
         name.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
-        nl.setMarginStart(dp(12));
+        if (selecting) nl.setMarginStart(dp(12));
         top.addView(name, nl);
         if (playing) {
             TextView on = Glass.text(a, "מתנגן", 14, "medium", acc);
@@ -257,7 +253,7 @@ final class DirectoryScreen {
             sent.setSingleLine(true);
             sent.setTextDirection(View.TEXT_DIRECTION_RTL);
             sent.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-            sent.setPadding(dp(24), dp(2), 0, 0);
+            sent.setPadding(0, dp(2), 0, 0);
             c.addView(sent, new LinearLayout.LayoutParams(-1, -2));
         }
 
@@ -318,8 +314,11 @@ final class DirectoryScreen {
         ch.setGravity(Gravity.CENTER_VERTICAL);
         ch.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         ch.setPadding(dp(12), 0, dp(12), 0);
-        ch.setBackground(Glass.chip(a, acc, on));
-        TextView t = Glass.text(a, RadioCore.formatFreq(f.raw), 16, on ? "semibold" : "regular", on ? Glass.INK : Glass.SOFT);
+        GradientDrawable cb = new GradientDrawable();
+        cb.setCornerRadius(dp(10));
+        cb.setColor(Glass.skin.dark ? 0x12FFFFFF : 0x0C000000);
+        ch.setBackground(cb);
+        TextView t = Glass.text(a, RadioCore.formatFreq(f.raw), 16, on ? "semibold" : "regular", on ? acc : Glass.SOFT);
         ch.addView(t, new LinearLayout.LayoutParams(-2, -2));
         Meter m = new Meter(a, Store.bars(f), on ? acc : Glass.SOFT);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(24), dp(16));
@@ -336,7 +335,7 @@ final class DirectoryScreen {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), bw = w / 5f;
             for (int i = 0; i < 5; i++) {
-                p.setColor(i < bars ? color : Glass.RIM);
+                p.setColor(i < bars ? color : (Glass.INK & 0x00FFFFFF) | 0x26000000);
                 float bh = h * (0.35f + 0.13f * i);
                 c.drawRoundRect(i * bw + 1, h - bh, (i + 1) * bw - 1, h, 1.5f, 1.5f, p);
             }

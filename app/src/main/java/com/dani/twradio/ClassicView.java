@@ -104,7 +104,9 @@ final class ClassicView extends View {
         this.core = ctl.core;
         this.store = ctl.store;
         this.id = themeId;
-        this.night = night && !Theme.RETRO.equals(themeId);   // retro has one look: bright
+        // retro has one look (bright) and "נורות ומחוגים" one (dark, glowing); their pop-ups and
+        // settings still follow day / night (Glass takes Pal.of with the real night)
+        this.night = Theme.TUBES.equals(themeId) || (night && !Theme.RETRO.equals(themeId));
         this.P = Pal.of(themeId, this.night);
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         Fonts.load(a);
@@ -157,7 +159,6 @@ final class ClassicView extends View {
         int panel, panelLine;
 
         static Pal of(String id, boolean night) {
-            if (Theme.RETRO.equals(id)) night = false;   // retro has no night look
             Pal p = new Pal();
             switch (id) {
                 case Theme.BASE: base(p, night); break;
@@ -398,6 +399,12 @@ final class ClassicView extends View {
             // darker towards the edges
             p.setShader(new RadialGradient(w / 2, h * 0.42f, Math.max(w, h) * 0.62f, new int[]{0, 0, night ? 0x8C000000 : 0x38000000},
                     new float[]{0f, night ? 0.45f : 0.55f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+            return;
+        }
+        if (Theme.TUBES.equals(id) && art("tubes/tube") != null) {
+            p.setShader(new RadialGradient(w / 2, h * 0.38f, Math.max(w, h) * 0.7f, 0xFF2C2018, 0xFF0E0A08, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
             return;
@@ -1586,6 +1593,197 @@ final class ClassicView extends View {
 
     // =================================================================== B · נורות ומחוגים
     private void drawTubes(Canvas c, Now n) {
+        if (art("tubes/tube") == null) { drawTubesDrawn(c, n); return; }
+        final int CREAM = 0xFFF3E3CC, AMB = 0xFFFFB15A, GLOW = 0xFFFF7A10, DARK = 0xFF2A1608;
+
+        // top: brushed pills for the tools, amber lamps, the lists as pills (lit = amber)
+        float x = tools(c, 36, 18, 50, 17, heebo7, CREAM, CREAM, 16, (cv, b, warn) -> {
+            boolean down = pressedOn(b);
+            nine(cv, art(down ? "tubes/pill_down" : "tubes/pill"), 77, b.left, b.top, b.right, b.bottom, 25, true, artPaint(1f, 1f));
+            if (warn) line(cv, b.left + 3, b.top + 3, b.right - 3, b.bottom - 3, 20, 0xFFFFAA3C, 2);
+        });
+        x += 8;
+        pic(c, art(n.stereo ? "tubes/lamp_on" : "tubes/lamp"), x, 31, x + 24, 55, artPaint(1f, 1f));
+        tp.setLetterSpacing(0.1f);
+        float sw = text(c, "STEREO", x + 30, 49, 13, heebo7, n.stereo ? CREAM : alpha(CREAM, 0.45f), Paint.Align.LEFT);
+        float ax = x + 30 + sw + 16;
+        pic(c, art(n.af ? "tubes/lamp_on" : "tubes/lamp"), ax, 31, ax + 24, 55, artPaint(1f, 1f));
+        float aw = text(c, "AF", ax + 30, 49, 13, heebo7, n.af ? CREAM : alpha(CREAM, 0.45f), Paint.Align.LEFT);
+        tp.setLetterSpacing(0);
+        add(ax - 6, 14, ax + 30 + aw + 8, 72, () -> ctl.setAfWanted(!core.afOn()), null);
+        lists(c, ax + 30 + aw + 30, 1244, 18, 50, 17, 20, heebo7, heebo5, 0xFFFFD9A8, alpha(CREAM, 0.8f),
+                (cv, b, on) -> nine(cv, art(on ? "tubes/pill_on" : "tubes/pill"), 77, b.left, b.top, b.right, b.bottom, 25, true, artPaint(1f, 1f)),
+                (cv, b, on) -> nine(cv, art("tubes/pill"), 77, b.left, b.top, b.right, b.bottom, 25, true, artPaint(0.8f, 1f)));
+
+        // the name plate with its screws
+        nine(c, art("tubes/plate"), 60, 36, 82, 1244, 194, 27, true, artPaint(1f, 1f));
+        float nameLeft = 420, nameR = 1180;
+        float ns = fitSize(n.name, 40, heebo7, nameR - nameLeft);
+        tp.setShadowLayer(3, 0, 2, 0xCC000000);
+        text(c, n.name, nameR, n.sub.isEmpty() ? 152 : 140, ns, heebo7, n.noConn ? 0xFFFFAA3C : (n.guess ? alpha(CREAM, 0.75f) : CREAM), Paint.Align.RIGHT);
+        if (!n.sub.isEmpty() && n.pill == null && !n.sub.startsWith("תדר נוסף"))
+            textFit(c, n.sub, nameR, 174, 17, heebo4, alpha(CREAM, 0.75f), Paint.Align.RIGHT, nameR - nameLeft);
+        tp.clearShadowLayer();
+        add(Math.max(nameLeft, nameR - measure(n.name, ns, heebo7)) - 8, 90, nameR + 10, 186, this::nameTap, a::showFrequencies);
+        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
+        if (tag != null) {
+            float tw = Math.min(360, measure(tag, 17, heebo5));
+            tp.setShadowLayer(8, 0, 0, alpha(GLOW, 0.6f));
+            textFit(c, tag, 96, 145, 17, heebo5, AMB, Paint.Align.LEFT, 360);
+            tp.clearShadowLayer();
+            if (n.pill != null) add(80, 104, 112 + tw, 172, n.pillTap, n.pillHold);
+            else add(80, 104, 112 + tw, 172, ctl::nextFrequencyOfCurrent, a::showFrequencies);
+        }
+
+        // seek: the black knobs; step: the small metal buttons under them
+        RectF kl = new RectF(30, 226, 158, 350), kr = new RectF(1122, 226, 1250, 350);
+        for (RectF kb : new RectF[]{kl, kr}) {
+            boolean down = pressedOn(kb);
+            blob(c, kb.centerX(), kb.bottom - 4, 62, 14, 0x99000000);
+            float d = down ? 3 : 0;
+            pic(c, art(kb == kl ? "tubes/knob_l" : "tubes/knob_r"), kb.left + d, kb.top + d, kb.right - d, kb.bottom - d, artPaint(down ? 0.85f : 1f, 1f));
+        }
+        RectF sl = new RectF(62, 362, 126, 425), srr = new RectF(1154, 362, 1218, 425);
+        for (RectF sb : new RectF[]{sl, srr}) {
+            boolean down = pressedOn(sb);
+            blob(c, sb.centerX(), sb.bottom, 30, 8, 0x99000000);
+            pic(c, art(down ? "tubes/btn_down" : "tubes/btn"), sb.left, sb.top, sb.right, sb.bottom, artPaint(1f, 1f));
+            float cx = sb.centerX(), cy = sb.centerY(), k = sb == sl ? 1 : -1;
+            p.reset();
+            p.setAntiAlias(true);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(3);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setColor(DARK);
+            path.reset();
+            path.moveTo(cx + 3 * k, cy - 7);
+            path.lineTo(cx - 4 * k, cy);
+            path.lineTo(cx + 3 * k, cy + 7);
+            c.drawPath(path, p);
+            p.setStyle(Paint.Style.FILL);
+            text(c, "0.1", cx, 446, 14, heebo7, alpha(CREAM, 0.7f), Paint.Align.CENTER);
+        }
+        seekStepHits(kl, sl, kr, srr);
+
+        // the reception meter: our scale on its face, the needle turned by the signal
+        float vx = 196, vy = 214, vw = 336, vh = 207;
+        blob(c, vx + vw / 2, vy + vh - 6, vw * 0.55f, 26, 0xAA000000);
+        pic(c, art("tubes/vu"), vx, vy, vx + vw, vy + vh, artPaint(1f, 1f));
+        float px = vx + vw * 333f / 667f, py = vy + vh * 268f / 411f;
+        p.reset();
+        p.setAntiAlias(true);
+        for (int i = 0; i <= 10; i++) {
+            double an = Math.toRadians(-50 + i * 10);
+            float r1 = 92, r2 = i % 5 == 0 ? 104 : 99;
+            p.setColor(i >= 8 ? 0xFFB3261E : 0xFF3A2A1C);
+            p.setStrokeWidth(i % 5 == 0 ? 2.2f : 1.4f);
+            c.drawLine(px + r1 * (float) Math.sin(an), py - r1 * (float) Math.cos(an), px + r2 * (float) Math.sin(an), py - r2 * (float) Math.cos(an), p);
+        }
+        tp.setLetterSpacing(0.15f);
+        text(c, "קליטה", px, py - 40, 13, heebo7, 0xFF5A4430, Paint.Align.CENTER);
+        tp.setLetterSpacing(0);
+        Bitmap nd = art("tubes/needle");
+        if (nd != null) {
+            float nh = 118, nw = nh * nd.getWidth() / nd.getHeight();
+            c.save();
+            c.rotate(-50 + 100 * Math.max(0, Math.min(1, n.meter)), px, py);
+            pic(c, nd, px - nw / 2, py - nh * 325f / 350f, px + nw / 2, py - nh * 325f / 350f + nh, artPaint(1f, 1f));
+            c.restore();
+        }
+
+        // four nixie tubes; the digits glow amber, the dot between the last two
+        String fq = n.freq;
+        boolean dot = fq.indexOf('.') >= 0;
+        String dg = fq.replace(".", "");
+        while (dg.length() < 4) dg = " " + dg;
+        if (dg.length() > 4) dg = dg.substring(dg.length() - 4);
+        float tw = 104, th = 222, tx0 = 572, ty = 206;
+        for (int i = 0; i < 4; i++) {
+            float tx = tx0 + i * 112;
+            blob(c, tx + tw / 2, ty + th - 4, 46, 10, 0xAA000000);
+            char ch = dg.charAt(i);
+            if (ch != ' ') blob(c, tx + tw / 2, ty + 86, 46, 56, alpha(0xFFFF7A10, 0.28f));
+            pic(c, art("tubes/tube"), tx, ty, tx + tw, ty + th, artPaint(1f, 1f));
+            if (ch != ' ') {
+                tp.setShadowLayer(14, 0, 0, alpha(0xFFFF6A00, 0.95f));
+                text(c, String.valueOf(ch), tx + tw / 2, ty + 114, 78, oswald3, 0xFFFFB35C, Paint.Align.CENTER);
+                tp.setShadowLayer(5, 0, 0, 0xFFFF8A1E);
+                text(c, String.valueOf(ch), tx + tw / 2, ty + 114, 78, oswald3, 0xFFFFC27A, Paint.Align.CENTER);
+                tp.clearShadowLayer();
+            }
+        }
+        if (dot) {
+            p.reset();
+            p.setAntiAlias(true);
+            p.setColor(0xFFFFB35C);
+            p.setShadowLayer(8, 0, 0, 0xFFFF6A00);
+            c.drawCircle(tx0 + 3 * 112 - 3.5f, ty + 128, 4.5f, p);
+            p.clearShadowLayer();
+        }
+        tp.setShadowLayer(8, 0, 0, alpha(GLOW, 0.6f));
+        text(c, n.unit, tx0 + 4 * 112 + 2, ty + 132, 20, heebo5, AMB, Paint.Align.LEFT);
+        tp.clearShadowLayer();
+        add(tx0 - 10, ty, tx0 + 4 * 112 + 60, ty + th, a::askFrequency, null);
+
+        // the scale in the dark glass strip, with a glowing needle in the middle
+        nine(c, art("tubes/strip"), 50, 36, 452, 1244, 526, 24, true, artPaint(1f, 1f));
+        float il = 76, ir = 1204, mid = 640, Y0 = 466;
+        boolean am = core.isAm();
+        ppr = am ? 0.6f : 0.46f;
+        int center = dragPreview > 0 ? dragPreview : (shownFreq > 0 ? shownFreq : (am ? 1053 : 9750));
+        int min = am ? (core.amMin > 0 ? core.amMin : 522) : (core.fmMin > 0 ? core.fmMin : 8750);
+        int max = am ? (core.amMax > 0 ? core.amMax : 1620) : (core.fmMax > 0 ? core.fmMax : 10800);
+        int step = am ? 9 : 50, midStep = am ? 45 : 100, lab = am ? 180 : 200;
+        c.save();
+        c.clipRect(il, Y0 - 4, ir, 522);
+        int first = (int) ((center - (mid - il) / ppr) / step) * step;
+        for (int raw = Math.max(min - (min % step), first); raw <= max; raw += step) {
+            float xx = mid + (raw - center) * ppr;
+            if (xx < il - 2) continue;
+            if (xx > ir + 2) break;
+            boolean labeled = raw % lab == 0, major = raw % midStep == 0;
+            float h = labeled ? 18 : (major ? 12 : 7), hw = major ? 0.8f : 0.5f;
+            box(c, xx - hw, Y0, xx + hw, Y0 + h, 0, alpha(AMB, major ? 0.9f : 0.5f));
+            if (labeled && Math.min(xx - il, ir - xx) > 22)
+                text(c, am ? String.valueOf(raw) : String.valueOf(raw / 100), xx, Y0 + 40, 15, heebo5, alpha(AMB, 0.85f), Paint.Align.CENTER);
+        }
+        c.restore();
+        rulerRect.set(il, 446, ir, 532);
+        p.reset();
+        p.setAntiAlias(true);
+        p.setColor(0xFFFFD08A);
+        p.setShadowLayer(10, 0, 0, 0xFFFF7A00);
+        r.set(mid - 1.5f, 460, mid + 1.5f, 518);
+        c.drawRoundRect(r, 2, 2, p);
+        p.clearShadowLayer();
+
+        // the glass keys (lit = amber, dark writing)
+        strip(c, new RectF(36, 542, 1244, 652), 5, 1, 14, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+            if (st == null) {
+                nine(cv, art("tubes/key"), 70, b.left, b.top, b.right, b.bottom, 41, true, artPaint(0.7f, 0.6f));
+                text(cv, "+", b.centerX(), b.centerY() + 12, 34, heebo3, alpha(CREAM, 0.6f), Paint.Align.CENTER);
+                return;
+            }
+            boolean down = pressedOn(b);
+            if (on) blob(cv, b.centerX(), b.centerY(), b.width() * 0.6f, 60, alpha(0xFFFF8A1E, 0.35f));
+            nine(cv, art(down ? "tubes/key_down" : (on ? "tubes/key_on" : "tubes/key")), 70, b.left, b.top, b.right, b.bottom, 41, true, artPaint(1f, 1f));
+            if (manual) nine(cv, art("tubes/key_on"), 70, b.left, b.top, b.right, b.bottom, 41, true, artPaint(1f, 0.35f));
+            int ink = on ? DARK : CREAM;
+            text(cv, String.valueOf(slot + 1), b.right - 28, b.top + 32, 14, heebo7, alpha(ink, 0.5f), Paint.Align.RIGHT);
+            textFit(cv, st.label(), b.centerX(), b.top + 58, 26, heebo7, ink, Paint.Align.CENTER, b.width() - 60);
+            String mr = more > 0 ? "+" + more : "";
+            float fw = measure(freq, 17, heebo4), mw = more > 0 ? measure(mr, 17, heebo7) + 8 : 0;
+            float gx = b.centerX() - (21 + 10 + mw + fw) / 2;
+            bars(cv, gx + 21, b.top + 90, level, alpha(ink, 0.85f), alpha(ink, 0.22f), 14);
+            if (more > 0) text(cv, mr, gx + 31, b.top + 90, 17, heebo7, on ? 0xFF7A3A08 : AMB, Paint.Align.LEFT);
+            text(cv, freq, gx + 31 + mw, b.top + 90, 17, heebo4, alpha(ink, 0.85f), Paint.Align.LEFT);
+        });
+        posbar(c, 540, 674, 200, 0x33FFB15A, AMB);
+    }
+
+    /** The first drawn tubes, used only if the pictures are missing. */
+    private void drawTubesDrawn(Canvas c, Now n) {
         blob(c, 640, 210, 360, 150, P.glow);
         float x = tools(c, 32, 30, 50, 17, heebo4, P.ink, P.acc, 16, (cv, b, warn) -> {
             box(cv, b.left, b.top, b.right, b.bottom, 10, P.key);

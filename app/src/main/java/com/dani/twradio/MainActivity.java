@@ -458,7 +458,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     // =============================================================
 
     void slotMenu(final int slot, final Store.Station st) {
-        List<String> items = new ArrayList<>();
+        List<CharSequence> items = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
         Store.Station now = ctl.currentStation();
         boolean same = st != null && now != null && st.id.equals(now.id);
@@ -468,28 +468,34 @@ public class MainActivity extends Activity implements Controller.UiListener {
             items.add("להחליף ב־" + nowName + " (" + RadioCore.formatFreq(core.freq) + ")");
             acts.add(() -> withUndo("הוחלף: " + st.label() + " ← " + nowName, () -> ctl.saveCurrentTo(slot)));
         } else if (core.freq > 0 && st == null) {
-            items.add("שמור כאן את מה שמתנגן עכשיו (" + RadioCore.formatFreq(core.freq) + ")");
+            items.add("לשמור כאן את מה שמתנגן (" + RadioCore.formatFreq(core.freq) + ")");
             acts.add(() -> { ctl.saveCurrentTo(slot); render(); });
         }
-        items.add("בחר תחנה מהרשימה המלאה");
+        items.add("לבחור תחנה מהרשימה המלאה");
         acts.add(() -> pickStation(s -> {
             store.active().set(slot, s.id);
             store.save();
             render();
         }));
         if (st != null) {
-            items.add("שנה שם");
+            items.add("לשנות שם");
             acts.add(() -> askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); }));
             items.add("התדרים של התחנה (הוספה והסרה)");
             acts.add(() -> showFrequencies(st));
-            items.add("הזזה למקום אחר");
+            items.add("להזיז למקום אחר");
             acts.add(() -> moveSlot(slot));
-            items.add("מחק מהכפתור");
-            acts.add(() -> clearSlot(slot));
+            android.text.SpannableString rm = new android.text.SpannableString("להסיר מהכפתור");
+            rm.setSpan(new android.text.style.ForegroundColorSpan(Glass.skin.dark ? 0xFFFF7A70 : 0xFFC0392B), 0, rm.length(), 0);
+            items.add(rm);
+            acts.add(() -> new Glass.Builder(this)
+                    .setTitle("להסיר את " + st.label() + " מכפתור " + (slot + 1) + "?")
+                    .setPositiveButton("להסיר", (d2, w2) -> clearSlot(slot))
+                    .setNegativeButton("ביטול", null)
+                    .show());
         }
         new Glass.Builder(this)
                 .setTitle("כפתור " + (slot + 1) + (st != null ? " · " + st.label() : ""))
-                .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
+                .setItems(items.toArray(new CharSequence[0]), (d, w) -> acts.get(w).run())
                 .show();
     }
 
@@ -922,7 +928,6 @@ public class MainActivity extends Activity implements Controller.UiListener {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(24), 0, dp(8), 0);
         Glass.Panel bg = new Glass.Panel(dp(16), Math.max(1, dp(1)));
-        bg.glow = Glass.AMBER;
         bar.setBackground(bg);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         TextView m = Glass.text(this, msg, 18, "regular", Glass.INK);

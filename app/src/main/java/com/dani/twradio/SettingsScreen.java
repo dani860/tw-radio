@@ -16,7 +16,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * Settings as one glass panel with tabs on the side (right, in Hebrew order): one
+ * Settings in the one clean line (see Glass): flat cards, no lines, with tabs on the side (right, in Hebrew order): one
  * subject on screen at a time, no long scroll. Same line as the main screen: glass
  * cards with a light rim, IBM Plex Sans Hebrew, one accent. The "מראה" tab holds the
  * personal look with a live, small copy of the main screen above it.
@@ -46,7 +46,7 @@ final class SettingsScreen {
     private static int tab = 0;
 
     // Five subjects; every setting lives in exactly one of them.
-    private static final String[] TABS = {"תחנות ורשימות", "קליטה", "מראה", "רכב והפעלה", "עזרה ונתונים"};
+    private static final String[] TABS = {"תחנות", "קליטה", "תצוגה", "רכב", "עזרה וגיבוי"};
     private static final String[] TAB_LINES = {"סריקה, תחנות מובנות, ישראליות", "AF, LOC, מעבר תדר", "ערכה, צבע, זוהר ותנועה",
             "הגה, הדלקה, הנמכה בניווט", "יומן, גיבוי, התחלה מחדש"};
 
@@ -74,20 +74,14 @@ final class SettingsScreen {
         // header: title, close
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Glass.text(a, "הגדרות", 28, "semibold", Glass.INK);
+        TextView title = Glass.text(a, "הגדרות", 24, "semibold", Glass.INK);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView close = Glass.text(a, "סגור", 19, "medium", Glass.INK);
-        close.setGravity(Gravity.CENTER);
-        close.setPadding(dp(30), 0, dp(30), 0);
-        close.setBackground(Glass.button(a, 14, 0));
+        TextView close = Glass.closeButton(a);
         close.setOnClickListener(v -> dlg.dismiss());
-        head.addView(close, new LinearLayout.LayoutParams(-2, dp(58)));
-        root.addView(head, new LinearLayout.LayoutParams(-1, dp(84)));
-        View line = new View(a);
-        line.setBackgroundColor(Glass.LINE);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
-        ll.bottomMargin = dp(18);
-        root.addView(line, ll);
+        head.addView(close, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, dp(80));
+        hl.bottomMargin = dp(12);
+        root.addView(head, hl);
 
         // body: tabs on the right, the chosen subject beside them
         LinearLayout body = new LinearLayout(a);
@@ -131,16 +125,26 @@ final class SettingsScreen {
             t.setOrientation(LinearLayout.VERTICAL);
             t.setGravity(Gravity.CENTER_VERTICAL);
             t.setPadding(dp(20), dp(10), dp(20), dp(10));
-            t.setMinimumHeight(dp(78));
+            t.setMinimumHeight(dp(72));
             if (on) {
+                // the chosen tab: a tint and a thin accent bar on its side
                 GradientDrawable g = new GradientDrawable();
                 g.setCornerRadius(dp(14));
-                g.setColor((accent() & 0x00FFFFFF) | 0x24000000);
-                t.setBackground(g);
+                g.setColor((accent() & 0x00FFFFFF) | (Glass.skin.dark ? 0x2E000000 : 0x1F000000));
+                GradientDrawable bar = new GradientDrawable();
+                bar.setCornerRadius(dp(2));
+                bar.setColor(accent());
+                android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{g, bar});
+                ld.setLayerGravity(1, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                ld.setLayerWidth(1, dp(4));
+                ld.setLayerHeight(1, dp(34));
+                ld.setLayerInsetRight(1, dp(6));
+                t.setBackground(ld);
             } else t.setBackground(null);
-            TextView n = Glass.text(a, TABS[i], 21, on ? "semibold" : "medium", on ? Glass.INK : Glass.SOFT);
+            TextView n = Glass.text(a, TABS[i], 19, on ? "semibold" : "medium", on ? Glass.INK : Glass.SOFT);
             t.addView(n);
-            TextView l = Glass.text(a, TAB_LINES[i], 14, "regular", on ? accent() : Glass.DIM);
+            TextView l = Glass.text(a, TAB_LINES[i], 14, "regular", Glass.DIM);
             l.setPadding(0, dp(6), 0, 0);
             t.addView(l);
             t.setOnClickListener(v -> { tab = idx; fillRail(); fill(); });
@@ -214,9 +218,9 @@ final class SettingsScreen {
                     store.glowLevel, v -> { store.glowLevel = v; changed(); });
             choice("תנועה", "האור שזז ברקע והמסגרת המשנה צבע", new String[]{"מלאה", "עדינה", "בלי תנועה"},
                     store.motion, v -> { store.motion = v; changed(); previewActive(true); });
-            toggle("כיתוב על כפתורי הפס העליון", "\"הגדרות\", \"תחנות\", \"סריקה\" ליד הסמלים", store.iconLabels,
+            toggle("שמות ליד הסמלים", "\"הגדרות\", \"תחנות\", \"סריקה\" ליד הסמלים", store.iconLabels,
                     on -> { store.iconLabels = on; changed(); });
-            toggle("כפתורי תחנות גדולים יותר", "4 כפתורים במסך במקום 5, קל יותר ללחוץ בנסיעה", store.bigButtons,
+            toggle("כפתורים גדולים", "4 כפתורים במסך במקום 5, קל יותר ללחוץ בנסיעה", store.bigButtons,
                     on -> { store.bigButtons = on; changed(); });
             toggle("תדר גדול יותר", "התדר במרכז המסך, עוד יותר גדול", store.bigFreq,
                     on -> { store.bigFreq = on; changed(); });
@@ -228,7 +232,7 @@ final class SettingsScreen {
 
     private void reception() {
         toggle("AF של הרדיו", "הרדיו עובר לבד לתדר אחר של אותה תחנה", core.afOn(), on -> ctl.setAfWanted(on));
-        toggle("LOC: תחנות חזקות בלבד", "כבוי = הסריקה מוצאת גם תחנות חלשות", (core.statusFlags & 0x08) != 0,
+        toggle("רק תחנות חזקות (LOC)", "כבוי = הסריקה מוצאת גם תחנות חלשות", (core.statusFlags & 0x08) != 0,
                 on -> core.setLoc(on));
         toggle("REG: גרסה אזורית", "להישאר בגרסה האזורית של התחנה", core.regOn(), on -> core.setReg(on));
         toggle("מעבר אוטומטי לתדר חזק יותר", "כשהקליטה אובדת, האפליקציה עוברת לתדר אחר של התחנה", store.autoFollow,
@@ -275,7 +279,7 @@ final class SettingsScreen {
             action("לאשר \"הצגה מעל אפליקציות אחרות\"", "בלי האישור הזה אנדרואיד לא מרשה לאפליקציה לחזור לבד למסך", this::askOverlay);
         toggle("בהדלקה: לחזור לתחנה האחרונה", "הרדיו נדלק עם הרכב, על מה שהתנגן", store.autoResume,
                 on -> { store.autoResume = on; store.save(); });
-        toggle("\"חזור\" משאיר את הרדיו דולק", "כבוי = \"חזור\" מכבה את הרדיו, כמו ברדיו המקורי", store.backKeepsPlaying,
+        toggle("\"חזור\" לא מכבה את הרדיו", "כבוי = \"חזור\" מכבה את הרדיו, כמו ברדיו המקורי", store.backKeepsPlaying,
                 on -> { store.backKeepsPlaying = on; store.save(); });
     }
 
@@ -326,72 +330,101 @@ final class SettingsScreen {
     private LinearLayout row(String title, String line) {
         LinearLayout r = new LinearLayout(a);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setMinimumHeight(dp(78));
-        r.setPadding(dp(8), dp(12), dp(8), dp(12));
+        r.setMinimumHeight(dp(72));
+        r.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout txt = new LinearLayout(a);
         txt.setOrientation(LinearLayout.VERTICAL);
-        txt.addView(Glass.text(a, title, 20, "semibold", Glass.INK));
+        txt.addView(Glass.text(a, title, 17, "semibold", Glass.INK));
         if (line != null && !line.isEmpty()) {
-            TextView l = Glass.text(a, line, 15, "regular", Glass.DIM);
-            l.setPadding(0, dp(6), 0, 0);
+            TextView l = Glass.text(a, line, 14, "regular", Glass.DIM);
+            l.setPadding(0, dp(5), 0, 0);
+            l.setLineSpacing(dp(2), 1f);
             txt.addView(l);
         }
         r.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
-        list.addView(r, new LinearLayout.LayoutParams(-1, -2));
-        divider();
+        r.setBackground(rowFace());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(6);
+        list.addView(r, lp);
         return r;
     }
 
+    /** No lines between subjects: space instead. */
     private void divider() {
         View d = new View(a);
-        d.setBackgroundColor(Glass.LINE);
-        list.addView(d, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+        list.addView(d, new LinearLayout.LayoutParams(-1, dp(18)));
+    }
+
+    /** A row is a flat card in the panel colour, a little darker while pressed. */
+    private android.graphics.drawable.Drawable rowFace() {
+        GradientDrawable up = new GradientDrawable();
+        up.setCornerRadius(dp(14));
+        up.setColor(Glass.FACE_TOP);
+        GradientDrawable down = new GradientDrawable();
+        down.setCornerRadius(dp(14));
+        down.setColor(Glass.mix(Glass.FACE_TOP, Glass.skin.dark ? 0xFFFFFFFF : 0xFF000000, 0.07f));
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, down);
+        s.addState(new int[]{}, up);
+        return s;
     }
 
     private void header(String s) {
-        TextView t = Glass.text(a, s, 15, "medium", Glass.DIM);
-        t.setPadding(dp(8), dp(18), dp(8), dp(10));
+        TextView t = Glass.text(a, s, 14, "medium", Glass.DIM);
+        t.setPadding(dp(16), dp(14), dp(16), dp(10));
         list.addView(t, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void toggle(String title, String line, boolean on, OnToggle cb) {
         LinearLayout r = row(title, line);
         final Toggle sw = new Toggle(a, on, accent());
-        r.addView(sw, new LinearLayout.LayoutParams(dp(68), dp(38)));
+        r.addView(sw, new LinearLayout.LayoutParams(dp(60), dp(34)));
         r.setOnClickListener(v -> { sw.on = !sw.on; sw.invalidate(); cb.set(sw.on); });
     }
 
     private void action(String title, String value, Runnable run) {
         LinearLayout r = row(title, value);
-        r.addView(Glass.text(a, "‹", 30, "light", Glass.DIM), new LinearLayout.LayoutParams(-2, -2));
+        r.addView(Glass.text(a, "‹", 26, "light", Glass.DIM), new LinearLayout.LayoutParams(-2, -2));
         r.setOnClickListener(v -> run.run());
     }
 
     private void choice(String title, String line, String[] options, int current, OnChoice cb) {
         LinearLayout r = row(title, line);
+        // a segmented control: one track, the chosen part filled
         LinearLayout seg = new LinearLayout(a);
         seg.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable track = new GradientDrawable();
+        track.setCornerRadius(dp(12));
+        track.setColor(Glass.skin.dark ? 0x14FFFFFF : 0x0F000000);
+        seg.setBackground(track);
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
         final TextView[] items = new TextView[options.length];
         for (int i = 0; i < options.length; i++) {
             final int idx = i;
-            TextView t = Glass.text(a, options[i], 17, i == current ? "semibold" : "regular", i == current ? Glass.INK : Glass.DIM);
+            TextView t = Glass.text(a, options[i], 16, i == current ? "semibold" : "regular", i == current ? Glass.ACC_INK : Glass.DIM);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(dp(18), 0, dp(18), 0);
-            t.setBackground(Glass.chip(a, accent(), i == current));
+            t.setPadding(dp(16), 0, dp(16), 0);
+            t.setBackground(segFace(i == current));
             t.setOnClickListener(v -> {
                 for (int k = 0; k < items.length; k++) {
-                    items[k].setBackground(Glass.chip(a, accent(), k == idx));
-                    items[k].setTextColor(k == idx ? Glass.INK : Glass.DIM);
+                    items[k].setBackground(segFace(k == idx));
+                    items[k].setTextColor(k == idx ? Glass.ACC_INK : Glass.DIM);
                     items[k].setTypeface(Glass.font(a, k == idx ? "semibold" : "regular"));
                 }
                 cb.set(idx);
             });
             items[i] = t;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(52));
-            if (i > 0) lp.setMarginStart(dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(44));
             seg.addView(t, lp);
         }
         r.addView(seg, new LinearLayout.LayoutParams(-2, -2));
+    }
+
+    private android.graphics.drawable.Drawable segFace(boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(10));
+        g.setColor(on ? accent() : 0);
+        return g;
     }
 
     private void swatches(String title, String line, int[] colors, String[] names) {
@@ -421,13 +454,13 @@ final class SettingsScreen {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(col);
-        g.setStroke(dp(on ? 4 : 1), on ? Glass.INK : Glass.RIM);
+        if (on) g.setStroke(dp(4), Glass.INK);
         return g;
     }
 
     private void note(String s) {
-        TextView t = Glass.text(a, s, 15, "regular", Glass.DIM);
-        t.setPadding(dp(8), dp(6), dp(8), dp(12));
+        TextView t = Glass.text(a, s, 14, "regular", Glass.DIM);
+        t.setPadding(dp(16), dp(8), dp(16), dp(12));
         t.setLineSpacing(dp(3), 1f);
         list.addView(t, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -449,19 +482,15 @@ final class SettingsScreen {
         }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), r = h / 2f;
+            // a real switch: the track filled with the accent when on, a white knob
             p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? (accent & 0x00FFFFFF) | 0x59000000 : Glass.WASH);
+            p.setColor(on ? accent : (Glass.skin.dark ? 0x33FFFFFF : 0x29000000));
             c.drawRoundRect(0, 0, w, h, r, r, p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1, h / 30f));
-            p.setColor(on ? accent : Glass.RIM);
-            c.drawRoundRect(1, 1, w - 1, h - 1, r, r, p);
-            p.setStyle(Paint.Style.FILL);
             float kx = on ? w - r : r;   // the canvas is left-to-right; "on" sits on the left in Hebrew
             if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) kx = on ? r : w - r;
-            p.setColor(on ? 0xFFFFFFFF : Glass.skin.dark ? 0xFFAAB6C4 : 0xFF8A93A0);
-            if (on) p.setShadowLayer(h / 4f, 0, 0, accent);
-            c.drawCircle(kx, r, r - h * 0.14f, p);
+            p.setColor(0xFFFFFFFF);
+            p.setShadowLayer(h / 10f, 0, h / 20f, 0x40000000);
+            c.drawCircle(kx, r, r - h * 0.12f, p);
             p.clearShadowLayer();
         }
     }
