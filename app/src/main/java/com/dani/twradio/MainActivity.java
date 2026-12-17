@@ -203,6 +203,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     /** The first-start steps; also run again from Settings → עזרה ונתונים. */
     Wizard wizard;
+    /** This screen is in front (Jancar opens the stock radio for a moment only then). */
+    static volatile boolean shown;
 
     void startWizard() { wizard.start(); }
 
@@ -257,6 +259,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
     protected void onResume() {
         super.onResume();
         WakeReturn.get(this).onResume(this);
+        shown = true;
         if (wizard != null) wizard.onResume();
         Updater.onResume(this);
         if (core.simulation()) Toast.makeText(this, "מצב סימולציה: רדיו מדומה, לא אמיתי", Toast.LENGTH_SHORT).show();
@@ -284,6 +287,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     @Override
     protected void onPause() {
+        shown = false;
         if (skin != null) { skin.setActive(false); skin.leave(); }
         ctl.removeUi(this);
         core.setForeground(false);
@@ -343,6 +347,72 @@ public class MainActivity extends Activity implements Controller.UiListener {
         if (ctl.scanResult != null && !ctl.scanning && scanDialog == null) offerScanList();
         if (wizard != null) wizard.tick(scanDialog != null);
         if (skin != null) skin.render();
+        askHere();
+    }
+
+    // ---------------- "is this כאן מורשת?" ----------------
+
+    private android.widget.PopupWindow askBar;
+    private String askedKey;
+    private final java.util.Set<String> askedNow = new java.util.HashSet<>();
+    private final Runnable askLater = this::askHere;
+
+    /**
+     * A station known only from the built-in map, and nothing from the air confirms it: after
+     * 4 seconds on the frequency a small bar asks "is this X?". Yes = confirmed here; no = in
+     * this area this frequency is not X. The answer holds for the area (about a city), so the
+     * question comes again only in another area. A matching station code answers by itself.
+     */
+    private void askHere() {
+        RadioCore core = ctl.core;
+        Store.Station st = ctl.currentStation();
+        int raw = core.freq;
+        if (askBar != null && (st == null || !(Store.snap(raw) + "@" + st.id).equals(askedKey))) { askBar.dismiss(); askBar = null; }
+        if (!core.connected || raw <= 0 || ctl.scanning || ctl.busy || st == null || st.builtIn.isEmpty() || !shown) return;
+        if (store.answered(st, raw)) return;
+        if (core.pi != 0) {                                   // the air answers
+            if (core.pi == st.pi) store.answer(st, raw, true);
+            return;
+        }
+        String key = Store.snap(raw) + "@" + st.id;
+        if (askBar != null || askedNow.contains(key + "@" + Store.zone())) return;
+        long since = android.os.SystemClock.elapsedRealtime() - core.lastFreqChange;
+        if (since < 4000) { ui.removeCallbacks(askLater); ui.postDelayed(askLater, 4000 - since + 50); return; }
+        askedNow.add(key + "@" + Store.zone());
+        askedKey = key;
+        showAsk(st, raw);
+    }
+
+    private void showAsk(final Store.Station st, final int raw) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(24), 0, dp(8), 0);
+        Glass.Panel bg = new Glass.Panel(dp(16), Math.max(1, dp(1)));
+        bar.setBackground(bg);
+        bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        String area = Store.zone();
+        TextView m = Glass.text(this, "זה " + st.label() + "?" + ("?".equals(area) || area.startsWith("g") ? "" : "  ·  באזור " + area), 19, "regular", Glass.INK);
+        m.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(m, new LinearLayout.LayoutParams(-2, dp(72)));
+        TextView yes = Glass.text(this, "כן", 21, "semibold", Glass.accent(store));
+        yes.setGravity(Gravity.CENTER);
+        yes.setPadding(dp(28), 0, dp(28), 0);
+        bar.addView(yes, new LinearLayout.LayoutParams(-2, dp(72)));
+        View sep = new View(this);
+        sep.setBackgroundColor(Glass.LINE);
+        bar.addView(sep, new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(36)));
+        TextView no = Glass.text(this, "לא", 21, "semibold", Glass.INK);
+        no.setGravity(Gravity.CENTER);
+        no.setPadding(dp(28), 0, dp(28), 0);
+        bar.addView(no, new LinearLayout.LayoutParams(-2, dp(72)));
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(bar, -2, -2, false);
+        yes.setOnClickListener(v -> { pw.dismiss(); askBar = null; store.answer(st, raw, true); ctl.core.log("user: " + raw + " is " + st.label() + " in " + Store.zone()); render(); });
+        no.setOnClickListener(v -> { pw.dismiss(); askBar = null; store.answer(st, raw, false); ctl.core.log("user: " + raw + " is not " + st.label() + " in " + Store.zone()); render(); });
+        askBar = pw;
+        try {
+            pw.showAtLocation(getWindow().getDecorView(), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, dp(120));
+        } catch (Exception e) { askBar = null; return; }
+        ui.postDelayed(() -> { if (askBar == pw) { pw.dismiss(); askBar = null; } }, 15000);
     }
 
     private AlertDialog scanDialog;

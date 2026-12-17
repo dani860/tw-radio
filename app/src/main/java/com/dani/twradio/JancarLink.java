@@ -27,7 +27,15 @@ import android.os.Parcel;
  * Frequencies there are in kHz (97.5 MHz = 97500); ours are 10 kHz for FM, so ×10 / ÷10.
  * Band: FM 1, AM 0. On some firmwares setFreq does not move the real tuner; the stock app's
  * own service (com.jancar.radio.FmService, extra "fmradio.freq.valid" in 10 kHz) is told too.
- * Untested on a real unit: every call and callback is logged.
+ * What the friend's unit taught us (its own radio app read, 2026-12-17): there the FM chip
+ * is driven only by the stock radio app (com.jancar.radio, a system app: it alone may open
+ * /dev/fm and route the sound). com.jancar.services is a hub: setFreq is passed on to the
+ * apps registered with it, and the stock app registers only once its screen has been open.
+ * IRadio.close removes EVERY registered app, the stock radio too; so it is never sent, nor
+ * mute. scanUp/scanDown do nothing real there (no tuner of its own): seeking goes to the
+ * stock app's service ("fmradio.seek.next/previous"), and its RDS is off by the maker.
+ * So: on connecting, the stock radio is opened for a moment (it registers and plays), then
+ * this app comes back to the front; from then on the stock app is our engine.
  */
 final class JancarLink implements RadioLink {
     static final String PKG = "com.jancar.services";
@@ -65,6 +73,7 @@ final class JancarLink implements RadioLink {
             core.linkUp();
             requestState();
             if (RadioCore.isFmRaw(core.freq)) stockService(null, core.freq);   // opens the sound
+            wakeStockOnce();
         }
 
         @Override public void onServiceDisconnected(ComponentName n) {
@@ -98,10 +107,38 @@ final class JancarLink implements RadioLink {
     }
 
     @Override public synchronized void close() {
-        try { if (opened) call(2); } catch (Throwable ignored) { }
+        // never IRadio.close (2): it unregisters every app, the stock radio (our engine) too
         try { if (bound) app.unbindService(conn); } catch (Throwable ignored) { }
         bound = binding = opened = false;
         radio = null;
+    }
+
+    /** Once per run of this app: the stock radio opened for a moment, then we come back. */
+    private static boolean stockWoken;
+
+    private void wakeStockOnce() {
+        if (stockWoken || !MainActivity.shown) return;
+        Intent go = app.getPackageManager().getLaunchIntentForPackage("com.jancar.radio");
+        if (go == null) { core.log("Jancar: stock radio has no screen to open"); stockWoken = true; return; }
+        stockWoken = true;
+        try {
+            go.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            app.startActivity(go);
+            core.log("Jancar: stock radio opened for a moment (it registers and plays)");
+        } catch (Throwable t) {
+            core.log("Jancar: stock radio did not open " + t.getClass().getSimpleName());
+            return;
+        }
+        main.postDelayed(() -> {
+            try {
+                Intent back = new Intent(app, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                app.startActivity(back);
+            } catch (Throwable ignored) { }
+            // the stock app now listens: put it on our frequency
+            if (RadioCore.isFmRaw(core.freq)) { call(3, toJancar(core.freq)); stockService(null, core.freq); }
+            call(29);
+        }, 1800);
     }
 
     /** open(callback, our package): the service starts the tuner and reports to us. */
@@ -208,26 +245,41 @@ final class JancarLink implements RadioLink {
         }, 500);
     }
 
-    private int seekFrom;
-    /** The service said "scan start" for the current seek: it is moving, no fallback needed. */
-    private boolean seekStarted;
+    private int seekFrom, seekGen;
 
     /**
-     * scanUp/scanDown(1). While it runs the service reports every frequency it passes
-     * (callback 5, onScanResult) and "scan end" when it stops; the stop's frequency is read
-     * then. Only a seek that never started falls back to the stock service. (Friend's unit,
-     * 2026-12-16: these reports were ignored, the app thought the seek had not moved, and
-     * a scan found one station.)
+     * The stock radio's own seek ("fmradio.seek.next/previous"): on these units IRadio.scanUp
+     * has no tuner behind it. While it runs, "seeking" is shown; the stop is known when the
+     * frequency reported by the hub moves and then stays (polled too, in case no report comes).
      */
     @Override public void seek(boolean up) {
         tuneGen++;                     // a stock-service tune still on its way must not undo the seek
+        final int g = ++seekGen;
         seekFrom = core.freq;
-        seekStarted = false;
-        call(up ? 8 : 9, 1);
+        flag(0x80, true);
+        core.changed();
+        stockService(up ? "fmradio.seek.next" : "fmradio.seek.previous", 0);
+        pollSeek(g, 0, seekFrom, 0);
+    }
+
+    /** Every 400 ms: has the hub's frequency moved and settled? Gives up after 8 s. */
+    private void pollSeek(final int g, final int tries, final int last, final int still) {
         main.postDelayed(() -> {
-            if (!seekStarted && core.freq == seekFrom && !core.isAm())
-                stockService(up ? "fmradio.seek.next" : "fmradio.seek.previous", 0);
-        }, 2500);
+            if (g != seekGen || (core.statusFlags & 0x80) == 0) return;
+            int f = call(4);
+            int now = f > 0 ? fromJancar(f) : core.freq;
+            if (now != core.freq && now > 0) core.onFrequency(now);
+            boolean moved = now != seekFrom;
+            int st = now == last ? still + 1 : 0;
+            if ((moved && st >= 2) || tries >= 20) {
+                flag(0x80, false);
+                core.log("< jancar seek stopped at " + RadioCore.formatFreq(now) + (moved ? "" : " (did not move)"));
+                core.changed();
+                return;
+            }
+            core.changed();
+            pollSeek(g, tries + 1, now, st);
+        }, 400);
     }
 
     /** After a seek has stopped and stayed: the stock service is told where, so the sound follows. */
@@ -240,8 +292,15 @@ final class JancarLink implements RadioLink {
 
     private long lastProgressDraw;
 
-    @Override public void step(boolean up) { call(12, up ? 1 : -1); }
-    @Override public void browseScan() { call(10); }
+    /** A tenth up or down, through tune (the hub's own step has no tuner behind it here). */
+    @Override public void step(boolean up) {
+        if (core.isAm() || core.freq <= 0) { call(12, up ? 1 : -1); return; }
+        int f = core.freq + (up ? 10 : -10);
+        if (f > 10800) f = 8750;
+        if (f < 8750) f = 10800;
+        tune(f);
+    }
+    @Override public void browseScan() { core.log("Jancar: browse scan not offered"); }
     @Override public void setBand(int band) { call(5, band == 2 ? J_AM : J_FM); }
     @Override public void gotoPreset(int index) { core.log("Jancar: presets are the app's own"); }
     @Override public void setAf(boolean on) { callBool(15, on); if (on) core.rdsFlags |= 0x40; else core.rdsFlags &= ~0x40; core.changed(); }
@@ -256,10 +315,9 @@ final class JancarLink implements RadioLink {
         if (RadioCore.isFmRaw(core.freq)) stockService(null, core.freq);
     }
 
+    /** Nothing is sent: IRadio.close would cut off the stock radio, our engine (see the top). */
     @Override public void radioOff() {
-        call(28);   // mute
-        call(2);    // close
-        opened = false;
+        core.log("Jancar: radio off asked, the stock radio keeps the hub (nothing sent)");
     }
 
     @Override public void setForeground(boolean fg) { }
@@ -328,9 +386,9 @@ final class JancarLink implements RadioLink {
                 lastProgressDraw = now;
                 break;
             }
-            case 6: seekStarted = true; flag(0x80, true); core.log("< jancar scan start"); break;
+            case 6: core.log("< jancar scan start"); break;
             case 7: case 8: {
-                flag(0x80, false);
+                // the hub's own scan (no tuner on some units): our seek is followed by polling
                 int f = call(4);
                 if (f > 0) core.onFrequency(fromJancar(f));
                 core.log("< jancar scan end at " + (f > 0 ? RadioCore.formatFreq(fromJancar(f)) : "?"));

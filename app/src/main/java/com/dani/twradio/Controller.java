@@ -253,7 +253,8 @@ public final class Controller implements RadioCore.Listener {
         }
         final int raw = cands.get(i).raw;
         tuneTo(raw, ok -> {
-            if (!st.hasRds() || cands.size() == 1) { setStatus(""); return; }
+            // no RDS from this unit at all: nothing could confirm, so never hop to other frequencies
+            if (!st.hasRds() || cands.size() == 1 || !core.rdsEver) { setStatus(""); return; }
             final int g = gen;
             busy = true;
             waitFor(() -> matches(st), 3500, g, confirmed -> {

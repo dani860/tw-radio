@@ -234,7 +234,11 @@ public final class RadioCore {
     }
 
     /** Any sign of RDS on this frequency: code, name or radiotext. */
+    /** RDS came at least once since this app started (some units never pass it on). */
+    public volatile boolean rdsEver;
+
     void rdsAlive() {
+        rdsEver = true;
         lastRdsTime = SystemClock.elapsedRealtime();
         rdsGoneSince = 0;
     }

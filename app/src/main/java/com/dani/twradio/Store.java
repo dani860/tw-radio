@@ -132,6 +132,8 @@ public final class Store {
         /** Neighbour frequencies joined into a real one (heard there only as its echo). Kept,
          *  not forgotten: heard alone somewhere else, they come back as a real frequency. */
         public final java.util.Set<Integer> ghosts = new java.util.TreeSet<>();
+        /** The user's answers, by area: "raw@zone" = yes this is the station here / no it is not. */
+        public final java.util.Set<String> yesHere = new java.util.TreeSet<>(), noHere = new java.util.TreeSet<>();
 
         public String label() {
             if (!customName.isEmpty()) return customName;
@@ -181,7 +183,11 @@ public final class Store {
          */
         public List<Freq> candidates() {
             List<Freq> out = new ArrayList<>();
-            for (Freq f : ranked()) if (!f.mapOnly() || Seed.likelyHere(f.raw)) out.add(f);
+            String z = zone();
+            for (Freq f : ranked()) {
+                if (noHere.contains(f.raw + "@" + z)) continue;              // the user said: not here
+                if (!f.mapOnly() || Seed.likelyHere(f.raw) || yesHere.contains(f.raw + "@" + z)) out.add(f);
+            }
             if (out.isEmpty()) out = ranked();
             return out.size() > 5 ? new ArrayList<>(out.subList(0, 5)) : out;
         }
@@ -586,7 +592,11 @@ public final class Store {
     public Station byFreq(int raw) {
         Station exact = byFreqHere(raw);
         if (exact != null) return exact;
-        for (Station s : stations.values()) if (s.findNear(raw) != null) return s;
+        String z = zone();
+        for (Station s : stations.values()) {
+            Freq f = s.findNear(raw);
+            if (f != null && !s.noHere.contains(f.raw + "@" + z)) return s;
+        }
         return null;
     }
 
@@ -700,6 +710,42 @@ public final class Store {
         save();
     }
 
+    // ---------------- the user's yes / no, by area ----------------
+
+    /**
+     * The area an answer holds for: the built-in map's region (about a city: ירושלים, מרכז,
+     * חיפה…), or else a square of about 30 km; "?" while the place is unknown.
+     */
+    public static String zone() {
+        LocationTracker lt = LocationTracker.get();
+        if (!lt.valid()) return "?";
+        Seed.Region r = Seed.regionAt(lt.lat, lt.lon);
+        if (r != null) return r.name;
+        return "g" + (int) Math.floor(lt.lat / 0.3) + ":" + (int) Math.floor(lt.lon / 0.3);
+    }
+
+    /** Already answered (or confirmed by the station's own code) for this frequency in this area. */
+    public boolean answered(Station st, int raw) {
+        String k = snap(raw) + "@" + zone();
+        return st.yesHere.contains(k) || st.noHere.contains(k);
+    }
+
+    /** Yes: this frequency is this station here. No: here it is not (it is taken out). */
+    public void answer(Station st, int raw, boolean yes) {
+        raw = snap(raw);
+        String k = raw + "@" + zone();
+        if (yes) {
+            st.noHere.remove(k);
+            st.yesHere.add(k);
+            Freq f = st.find(raw);
+            if (f != null) f.good();
+        } else {
+            st.yesHere.remove(k);
+            st.noHere.add(k);
+        }
+        save();
+    }
+
     /** Brings back every built-in station the user deleted. */
     public void restoreBuiltIn() {
         removedBuiltIn.clear();
@@ -792,6 +838,8 @@ public final class Store {
             }
             o.put("f", fa);
             if (!s.ghosts.isEmpty()) o.put("g", new JSONArray(s.ghosts));
+            if (!s.yesHere.isEmpty()) o.put("yes", new JSONArray(s.yesHere));
+            if (!s.noHere.isEmpty()) o.put("no", new JSONArray(s.noHere));
             sa.put(o);
         }
         root.put("stations", sa);
@@ -904,6 +952,7 @@ public final class Store {
             Freq f = s.find(raw);
             if (f == null) continue;
             if (!s.hasRds() && s.customName.isEmpty()) { bare = s; continue; } // a named station wins
+            if (s.noHere.contains(f.raw + "@" + zone())) continue;              // the user said: not here
             if (f.takenHere()) { other = s; continue; }
             if (!f.mapOnly()) return s;                    // heard here: it is this one
             // only the built-in map says so: the map's station for this region wins
@@ -959,6 +1008,9 @@ public final class Store {
             }
             JSONArray ga = o.optJSONArray("g");
             if (ga != null) for (int j = 0; j < ga.length(); j++) st.ghosts.add(ga.optInt(j));
+            JSONArray ya = o.optJSONArray("yes"), na = o.optJSONArray("no");
+            if (ya != null) for (int j = 0; j < ya.length(); j++) st.yesHere.add(ya.optString(j));
+            if (na != null) for (int j = 0; j < na.length(); j++) st.noHere.add(na.optString(j));
             stations.put(st.id, st);
         }
         JSONArray la = root.optJSONArray("lists");
