@@ -460,7 +460,14 @@ public class MainActivity extends Activity implements Controller.UiListener {
     void slotMenu(final int slot, final Store.Station st) {
         List<String> items = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
-        if (core.freq > 0) {
+        Store.Station now = ctl.currentStation();
+        boolean same = st != null && now != null && st.id.equals(now.id);
+        if (core.freq > 0 && st != null && !same) {
+            // first: replace what the button holds with what plays now (with undo)
+            final String nowName = now != null ? now.label() : RadioCore.formatFreq(core.freq);
+            items.add("להחליף ב־" + nowName + " (" + RadioCore.formatFreq(core.freq) + ")");
+            acts.add(() -> withUndo("הוחלף: " + st.label() + " ← " + nowName, () -> ctl.saveCurrentTo(slot)));
+        } else if (core.freq > 0 && st == null) {
             items.add("שמור כאן את מה שמתנגן עכשיו (" + RadioCore.formatFreq(core.freq) + ")");
             acts.add(() -> { ctl.saveCurrentTo(slot); render(); });
         }
@@ -1081,18 +1088,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .show();
     }
 
-    /** Long press on a button that holds another station: ask before replacing it. */
-    void confirmReplace(final int slot, final Store.Station old) {
-        final Store.Station now = ctl.currentStation();
-        String nowName = now != null ? now.label() : RadioCore.formatFreq(core.freq);
-        new Glass.Builder(this)
-                .setTitle("להחליף את " + old.label() + " ב־" + nowName + "?")
-                .setPositiveButton("החלף", (d, w) -> withUndo("הוחלף: " + old.label() + " ← " + nowName,
-                        () -> ctl.saveCurrentTo(slot)))
-                .setNeutralButton("עוד אפשרויות", (d, w) -> slotMenu(slot, old))
-                .setNegativeButton("ביטול", null)
-                .show();
-    }
+    /** Long press on a button that holds another station: all its options, "replace" first. */
+    void confirmReplace(final int slot, final Store.Station old) { slotMenu(slot, old); }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
