@@ -34,7 +34,11 @@ final class Updater {
     static final class Info { int code; String name; String base; }
 
     /** The newest published version, or null (no network, nothing published). Off the main thread. */
+    /** Why the last check failed, one line per place tried (for the dialog and the log). */
+    static volatile String lastError = "";
+
     static Info latest() {
+        StringBuilder why = new StringBuilder();
         for (String b : bases()) {
             try {
                 String s = readText(b + "version.json");
@@ -43,9 +47,15 @@ final class Updater {
                 i.code = j.optInt("versionCode", -1);
                 i.name = j.optString("versionName", "");
                 i.base = b;
-                if (i.code > 0) return i;
-            } catch (Exception ignored) { }
+                if (i.code > 0) { lastError = ""; return i; }
+                why.append(b).append(": no versionCode\n");
+            } catch (Throwable e) {
+                why.append(b.replace("https://github.com/", "").replace("/releases/download/latest/", ""))
+                        .append(": ").append(e.getClass().getSimpleName()).append(' ').append(e.getMessage()).append('\n');
+            }
         }
+        lastError = why.toString().trim();
+        try { RadioCore.get().log("update check failed:\n" + lastError); } catch (Throwable ignored) { }
         return null;
     }
 
@@ -70,7 +80,7 @@ final class Updater {
             final int me = mine(a);
             a.runOnUiThread(() -> {
                 if (a.isFinishing()) return;
-                if (i == null) { if (!quiet) a.toastDialog("לא הצלחתי לבדוק. אולי אין אינטרנט כרגע."); return; }
+                if (i == null) { if (!quiet) failed(a); return; }
                 if (i.code <= me) { if (!quiet) a.toastDialog("יש לך את הגרסה האחרונה."); return; }
                 new Glass.Builder(a)
                         .setTitle("יש גרסה חדשה")
@@ -81,6 +91,23 @@ final class Updater {
                         .show();
             });
         }).start();
+    }
+
+    /** The check failed: say why (the real error), the unit's date (a wrong clock breaks secure
+     *  connections), and offer the download link in the browser. */
+    private static void failed(final MainActivity a) {
+        String date = new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US).format(new java.util.Date());
+        new Glass.Builder(a)
+                .setTitle("הבדיקה לא הצליחה")
+                .setMessage("התאריך במכשיר: " + date + " (אם הוא לא נכון, החיבור המאובטח נכשל: כדאי לתקן בהגדרות המערכת).\n\n"
+                        + "הסיבה הטכנית:\n" + lastError + "\n\nאפשר להוריד את הגרסה בדפדפן.")
+                .setPositiveButton("פתח בדפדפן", (d, w) -> {
+                    try {
+                        a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(bases()[1] + "TwRadio.apk")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception e) { a.toastDialog("הדפדפן לא נפתח."); }
+                })
+                .setNegativeButton("סגור", null)
+                .show();
     }
 
     private static void download(final MainActivity a, final Info i) {
