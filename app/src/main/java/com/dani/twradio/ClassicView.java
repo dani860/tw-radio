@@ -1,6 +1,11 @@
 package com.dani.twradio;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Rect;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -82,7 +87,7 @@ final class ClassicView extends View {
 
     // touch
     private float downX, downY, lastX, downScroll;
-    private boolean dragging, longDone, swiping, listSwiping;
+    private boolean dragging, longDone, swiping, listSwiping, pressing;
     private VelocityTracker vt;
     private final Runnable longPress = this::onLongPress;
 
@@ -265,13 +270,13 @@ final class ClassicView extends View {
 
         static void transistor(Pal p, boolean n) {
             if (n) {
-                p.bg0 = 0xFF1E1A18; p.bg1 = 0xFF1E1A18; p.body0 = 0xFF8E2A22; p.body1 = 0xFF5E1712; p.grille = 0xFF4A120E; p.hole = 0xFF2A0806;
+                p.bg0 = 0xFF2A2220; p.bg1 = 0xFF120E0D; p.body0 = 0xFF8E2A22; p.body1 = 0xFF5E1712; p.grille = 0xFF4A120E; p.hole = 0xFF2A0806;
                 p.card = 0xFF2E2622; p.cardLine = 0xFF4A3E36; p.red = 0xFFE0473C; p.key = 0xFF2E2622; p.keyInk = 0xFFF4EADC;
                 p.keyShadow = 0xFF120E0C; p.ink = 0xFFF4EADC; p.dim = 0xFFC2B4A2; p.chip = 0xFF3A302A; p.chipInk = 0xFFD8CCBC;
                 p.knob0 = 0xFF5A5450; p.knob1 = 0xFF3A3532; p.brassLine = 0xFF151210; p.minor = 0xFF5A4E44; p.track = 0xFF3A302A;
                 p.head = 0xFFFFD7CC;
             } else {
-                p.bg0 = 0xFFEDE6D8; p.bg1 = 0xFFEDE6D8; p.body0 = 0xFFD9453A; p.body1 = 0xFFA82C23; p.grille = 0xFF8E241D; p.hole = 0xFF5E1712;
+                p.bg0 = 0xFFFBF6EE; p.bg1 = 0xFFE9DFD0; p.body0 = 0xFFD9453A; p.body1 = 0xFFA82C23; p.grille = 0xFF8E241D; p.hole = 0xFF5E1712;
                 p.card = 0xFFF7EFD9; p.cardLine = 0xFFD8C9A4; p.red = 0xFFB22D24; p.key = 0xFFFBF7EE; p.keyInk = 0xFF2A2420;
                 p.keyShadow = 0xFFCFC2A8; p.ink = 0xFF2A2420; p.dim = 0xFF6B5D4E; p.chip = 0xFFDED4C2; p.chipInk = 0xFF4A3F36;
                 p.knob0 = 0xFFF4F4F2; p.knob1 = 0xFFBDBDB8; p.brassLine = 0xFF7D7D78; p.minor = 0xFFC9BCA4; p.track = 0xFFDCD2BE;
@@ -339,6 +344,25 @@ final class ClassicView extends View {
     private void drawBackdrop(Canvas c, float w, float h, float ox, float oy, float s) {
         p.reset();
         p.setAntiAlias(true);
+        if (Theme.RETRO.equals(id) && art("retro/wood") != null) {
+            Bitmap wood = art("retro/wood");
+            float k = Math.max(w / wood.getWidth(), h / wood.getHeight());
+            float ww = wood.getWidth() * k, wh = wood.getHeight() * k;
+            ColorMatrix m = new ColorMatrix();
+            float br = night ? 0.4f : 0.72f, ct = night ? 1f : 1.12f;
+            m.set(new float[]{br * ct, 0, 0, 0, 128 * (1 - ct) * br, 0, br * ct, 0, 0, 128 * (1 - ct) * br, 0, 0, br * ct, 0, 128 * (1 - ct) * br, 0, 0, 0, 1, 0});
+            ap.reset();
+            ap.setFilterBitmap(true);
+            ap.setColorFilter(new ColorMatrixColorFilter(m));
+            dr.set((w - ww) / 2, (h - wh) / 2, (w + ww) / 2, (h + wh) / 2);
+            c.drawBitmap(wood, null, dr, ap);
+            // darker towards the edges
+            p.setShader(new RadialGradient(w / 2, h * 0.42f, Math.max(w, h) * 0.62f, new int[]{0, 0, night ? 0x8C000000 : 0x61000000},
+                    new float[]{0f, night ? 0.45f : 0.55f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+            return;
+        }
         if (Theme.RETRO.equals(id)) {
             p.setColor(P.wood);
             c.drawRect(0, 0, w, h, p);
@@ -398,7 +422,7 @@ final class ClassicView extends View {
         n.counter = ctl.frequencyCounter();
         n.sub = !status.isEmpty() ? status : (core.rt == null ? "" : core.rt.trim());
         if (n.sub.isEmpty() && n.guess) n.sub = "כנראה · מהרשימה המובנית";
-        if (n.sub.isEmpty() && n.counter != null && n.counter[1] > 1) n.sub = "תדר " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1];
+        if (n.sub.isEmpty() && n.counter != null && n.counter[1] > 1) n.sub = "תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1];
         if (n.noConn) {
             String k = Platform.kind(a);
             n.sub = Platform.TOPWAY.equals(k) || Platform.JANCAR.equals(k) || k.startsWith(Platform.FYT) ? "" : "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון";
@@ -437,6 +461,66 @@ final class ClassicView extends View {
 
     private void scanTap() {
         if (ctl.scanning) ctl.cancelAll(); else a.confirmScan();
+    }
+
+    // =================================================================== pictures (GPT parts)
+    /** Pictures of the themes made from real parts (assets/retro, assets/transistor), decoded once. */
+    private static final java.util.Map<String, Bitmap> ART = new java.util.HashMap<>();
+    private final Paint ap = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Rect sr = new Rect();
+    private final RectF dr = new RectF();
+
+    private Bitmap art(String name) {
+        Bitmap b = ART.get(name);
+        if (b != null || ART.containsKey(name)) return b;
+        try (java.io.InputStream in = getContext().getAssets().open(name + ".webp")) {
+            b = BitmapFactory.decodeStream(in);
+        } catch (Exception e) {
+            RadioCore.get().log("theme picture " + name + ": " + e);
+        }
+        ART.put(name, b);
+        return b;
+    }
+
+    /** The paint for pictures: k < 1 darkens (night), alpha a. */
+    private Paint artPaint(float k, float a) {
+        ap.reset();
+        ap.setAntiAlias(true);
+        ap.setFilterBitmap(true);
+        if (k != 1f) {
+            ColorMatrix m = new ColorMatrix();
+            m.setScale(k, k, k, 1);
+            ap.setColorFilter(new ColorMatrixColorFilter(m));
+        }
+        ap.setAlpha(Math.round(255 * Math.max(0, Math.min(1, a))));
+        return ap;
+    }
+
+    /** A picture stretched over a box, its corners ({@code s} picture pixels) kept at {@code bw} design units. */
+    private void nine(Canvas c, Bitmap b, int s, float l, float t, float rr, float bt, float bw, boolean fill, Paint paint) {
+        if (b == null) return;
+        int W = b.getWidth(), H = b.getHeight();
+        bw = Math.min(bw, Math.min((rr - l) / 2f, (bt - t) / 2f));
+        int[] sx = {0, s, W - s, W}, sy = {0, s, H - s, H};
+        float[] dx = {l, l + bw, rr - bw, rr}, dy = {t, t + bw, bt - bw, bt};
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) {
+                if (!fill && i == 1 && j == 1) continue;
+                sr.set(sx[i], sy[j], sx[i + 1], sy[j + 1]);
+                dr.set(dx[i], dy[j], dx[i + 1], dy[j + 1]);
+                c.drawBitmap(b, sr, dr, paint);
+            }
+    }
+
+    private void pic(Canvas c, Bitmap b, float l, float t, float rr, float bt, Paint paint) {
+        if (b == null) return;
+        dr.set(l, t, rr, bt);
+        c.drawBitmap(b, null, dr, paint);
+    }
+
+    /** The finger is down on this box (not dragging or swiping): draw it pressed. */
+    private boolean pressedOn(RectF b) {
+        return pressing && b.contains(downX, downY);
     }
 
     // =================================================================== shared pieces
@@ -1205,7 +1289,185 @@ final class ClassicView extends View {
         else textFit(c, n.sub, 1248, 92, 19, bf, dim, Paint.Align.RIGHT, max);
     }
 
+    /**
+     * רטרו, from the GPT parts: walnut wood in a brass bezel, a deep cream window lit by three
+     * lamps with the scale drawn in it and the red needle on its pivot, metal knobs for seek,
+     * brass plates, leather tabs for the lists, cream keys (lit = amber). Night: only the
+     * window and the lit key give light.
+     */
     private void drawRetro(Canvas c, Now n) {
+        if (art("retro/window") == null) { drawRetroDrawn(c, n); return; }
+        final int INK = 0xFF3A2414, CREAM = 0xFFF3E6CC;
+        final float dk = night ? 0.62f : 1f;
+        // the brass bezel round the screen
+        nine(c, art("retro/bezel"), 44, 0, 0, DW, DH, 34, false, artPaint(night ? 0.6f : 1f, 1f));
+
+        // top: brass plates, the stereo lamp, AF; the lists as leather tabs
+        float x = tools(c, 36, 26, 50, 19, frank7, night ? 0xFF6A5030 : INK, night ? 0xFF6A5030 : INK, 14, (cv, b, warn) -> {
+            boolean down = pressedOn(b);
+            nine(cv, art("retro/brass"), 22, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 12, true, artPaint(dk * (down ? 0.85f : 1f), 1f));
+            if (warn) line(cv, b.left + 3, b.top + 3, b.right - 3, b.bottom - 3, 8, 0xFFFFAA3C, 2);
+        });
+        x += 6;
+        int lampOn = 0xFFFFB04A;
+        p.reset();
+        p.setAntiAlias(true);
+        p.setColor(n.stereo ? lampOn : 0xFF6A5030);
+        if (n.stereo) p.setShadowLayer(8, 0, 0, lampOn);
+        c.drawCircle(x + 6, 51, 5, p);
+        p.clearShadowLayer();
+        tp.setShadowLayer(2, 0, 2, 0x99000000);
+        tp.setLetterSpacing(0.1f);
+        float sw = engraved(c, "STEREO", x + 18, 57, 15, frank7, n.stereo ? CREAM : alpha(CREAM, 0.5f));
+        float ax = x + 18 + sw + 16;
+        float aw = engraved(c, "AF", ax, 57, 15, frank7, n.af ? CREAM : alpha(CREAM, 0.45f));
+        tp.setLetterSpacing(0);
+        tp.clearShadowLayer();
+        add(ax - 8, 24, ax + aw + 8, 80, () -> ctl.setAfWanted(!core.afOn()), null);
+        lists(c, ax + aw + 30, 1244, 28, 46, 19, 18, frank7, frank4, 0xFFFFD9A0, alpha(CREAM, 0.82f),
+                (cv, b, on) -> nine(cv, art(on ? "retro/leather_on" : "retro/leather"), 22, b.left, b.top, b.right, b.bottom, 12, true,
+                        artPaint(on ? 1f : dk, 1f)),
+                (cv, b, on) -> nine(cv, art("retro/leather"), 22, b.left, b.top, b.right, b.bottom, 12, true, artPaint(dk, 1f)));
+
+        // the name, engraved in cream on the wood
+        float nameLeft = 420;
+        float ns = fitSize(n.name, 48, frank7, 1220 - nameLeft);
+        tp.setShadowLayer(3, 0, 2, 0x99000000);
+        text(c, n.name, 1220, 140, ns, frank7, n.noConn ? 0xFFFFAA3C : (n.guess ? alpha(CREAM, 0.75f) : CREAM), Paint.Align.RIGHT);
+        tp.clearShadowLayer();
+        add(Math.max(nameLeft, 1220 - measure(n.name, ns, frank7)) - 8, 92, 1226, 150, this::nameTap, a::showFrequencies);
+        if (!n.sub.isEmpty() && n.pill == null && !n.sub.startsWith("תדר נוסף"))
+            textFit(c, n.sub, 1220, 164, 17, frank4, alpha(CREAM, 0.82f), Paint.Align.RIGHT, 1220 - nameLeft);
+        // the station's other frequency, or a suggestion, on a leather tab at the left
+        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
+        if (tag != null) {
+            float tw = measure(tag, 18, frank4) + 40;
+            RectF tb = new RectF(60, 104, 60 + tw, 150);
+            nine(c, art("retro/leather"), 22, tb.left, tb.top, tb.right, tb.bottom, 12, true, artPaint(dk, 1f));
+            text(c, tag, tb.centerX(), tb.centerY() + 6.5f, 18, frank4, CREAM, Paint.Align.CENTER);
+            if (n.pill != null) add(tb.left, tb.top, tb.right, tb.bottom, n.pillTap, n.pillHold);
+            else add(tb.left, tb.top, tb.right, tb.bottom, ctl::nextFrequencyOfCurrent, a::showFrequencies);
+        }
+
+        // the window: a warm light round it, the GPT window, our scale, the number, the needle
+        float L = 190, T = 172, R = 1090, B = 450;
+        blob(c, 640, (T + B) / 2, 560, 200, alpha(0xFFFFB45A, night ? 0.30f : 0.16f));
+        p.reset();
+        p.setAntiAlias(true);
+        p.setColor(0x02000000);
+        p.setShadowLayer(18, 0, 12, 0x99000000);
+        r.set(L + 10, T + 10, R - 10, B - 6);
+        c.drawRoundRect(r, 30, 30, p);
+        p.clearShadowLayer();
+        nine(c, art("retro/window"), 46, L, T, R, B, 34, true, artPaint(night ? 0.95f : 1f, 1f));
+        for (float hx : new float[]{360, 640, 920}) blob(c, hx, T + 58, 110, 34, alpha(0xFFFFD68C, night ? 0.5f : 0.36f));
+        // a soft shadow inside the glass
+        p.reset();
+        p.setShader(new LinearGradient(0, T + 30, 0, T + 64, 0x473C1E05, 0, Shader.TileMode.CLAMP));
+        c.drawRect(L + 32, T + 30, R - 32, T + 64, p);
+        p.setShader(null);
+
+        float il = L + 60, ir = R - 60, mid = 640, Y0 = T + 0.52f * (B - T);
+        boolean am = core.isAm();
+        ppr = am ? 0.6f : 0.40f;
+        int center = dragPreview > 0 ? dragPreview : (shownFreq > 0 ? shownFreq : (am ? 1053 : 9750));
+        int min = am ? (core.amMin > 0 ? core.amMin : 522) : (core.fmMin > 0 ? core.fmMin : 8750);
+        int max = am ? (core.amMax > 0 ? core.amMax : 1620) : (core.fmMax > 0 ? core.fmMax : 10800);
+        int step = am ? 9 : 50, midStep = am ? 45 : 100, lab = am ? 180 : 200;
+        box(c, il, Y0, ir, Y0 + 2, 0, alpha(INK, 0.85f));
+        c.save();
+        c.clipRect(il, Y0 - 4, ir, Y0 + 80);
+        int first = (int) ((center - (mid - il) / ppr) / step) * step;
+        for (int raw = Math.max(min - (min % step), first); raw <= max; raw += step) {
+            float xx = mid + (raw - center) * ppr;
+            if (xx < il - 2) continue;
+            if (xx > ir + 2) break;
+            boolean labeled = raw % lab == 0, major = raw % midStep == 0;
+            float th = labeled ? 30 : (major ? 20 : 11), tw2 = labeled ? 1.2f : 0.8f;
+            box(c, xx - tw2, Y0, xx + tw2, Y0 + th, 0, alpha(INK, major ? 0.92f : 0.6f));
+            if (labeled && Math.min(xx - il, ir - xx) > 22)
+                text(c, am ? String.valueOf(raw) : String.valueOf(raw / 100), xx, Y0 + 62, 27, frank7, INK, Paint.Align.CENTER);
+        }
+        c.restore();
+        rulerRect.set(il, Y0 - 50, ir, B - 16);
+        // the big number
+        float fw = measure(n.freq, 96, frank7), uw = measure(n.unit, 30, frank4);
+        float fx = 640 - (fw + 10 + uw) / 2;
+        tp.setShadowLayer(0.5f, 0, 1, 0x99FFFAEB);
+        text(c, n.freq, fx, T + 112, 96, frank7, INK, Paint.Align.LEFT);
+        tp.clearShadowLayer();
+        text(c, n.unit, fx + fw + 10, T + 112, 30, frank4, INK, Paint.Align.LEFT);
+        add(fx - 10, T + 30, fx + fw + uw + 20, T + 118, a::askFrequency, null);
+        // the needle (pivot on the bottom of the window)
+        Bitmap nd = art("retro/needle");
+        if (nd != null) {
+            float nh = 176, nw = nh * nd.getWidth() / nd.getHeight(), pivot = T + 0.905f * (B - T);
+            pic(c, nd, mid - nw / 2, pivot - nh * 162f / 184f, mid + nw / 2, pivot - nh * 162f / 184f + nh, artPaint(1f, 1f));
+        }
+
+        // seek: the metal knobs; step: small brass plates under them
+        RectF kl = new RectF(30, 232, 174, 376), kr = new RectF(1106, 232, 1250, 376);
+        for (RectF kb : new RectF[]{kl, kr}) {
+            boolean down = pressedOn(kb);
+            blob(c, kb.centerX(), kb.bottom - 6, 70, 16, 0x66000000);
+            pic(c, art(kb == kl ? "retro/knob_l" : "retro/knob_r"), kb.left + (down ? 3 : 0), kb.top + (down ? 3 : 0), kb.right - (down ? 3 : 0), kb.bottom - (down ? 3 : 0),
+                    artPaint((night ? 0.8f : 1f) * (down ? 0.88f : 1f), 1f));
+        }
+        RectF sl = new RectF(46, 388, 158, 436), srr = new RectF(1122, 388, 1234, 436);
+        for (RectF sb : new RectF[]{sl, srr}) {
+            boolean down = pressedOn(sb);
+            nine(c, art("retro/brass"), 22, sb.left, sb.top + (down ? 2 : 0), sb.right, sb.bottom + (down ? 2 : 0), 12, true, artPaint(dk * (down ? 0.85f : 1f), 1f));
+            text(c, sb == sl ? "‹ 0.1" : "0.1 ›", sb.centerX(), sb.centerY() + 7 + (down ? 2 : 0), 19, frank7, night ? 0xFF6A5030 : INK, Paint.Align.CENTER);
+        }
+        seekStepHits(kl, sl, kr, srr);
+
+        // the cream keys (lit = amber)
+        strip(c, new RectF(47, 492, 1233, 616), 5, 1, 14, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+            if (st == null) {
+                nine(cv, art("retro/key"), 60, b.left, b.top, b.right, b.bottom, 30, true, artPaint(night ? 0.55f : 0.9f, 0.6f));
+                text(cv, "+", b.centerX(), b.centerY() + 12, 36, frank4, alpha(INK, 0.6f), Paint.Align.CENTER);
+                return;
+            }
+            boolean down = pressedOn(b);
+            if (on) blob(cv, b.centerX(), b.bottom + 4, b.width() * 0.8f, 40, alpha(0xFFFFAA3C, night ? 0.5f : 0.3f));
+            blob(cv, b.centerX(), b.bottom + 2, b.width() * 0.5f, 10, 0x80000000);
+            String face = down ? "retro/key_down" : (on ? "retro/key_on" : "retro/key");
+            nine(cv, art(face), 60, b.left, b.top, b.right, b.bottom, 30, true, artPaint(night && !on ? 0.78f : 1f, 1f));
+            if (manual) nine(cv, art("retro/key_on"), 60, b.left, b.top, b.right, b.bottom, 30, true, artPaint(1f, 0.35f));
+            int ink = night && !on ? 0xFF2A190C : INK;
+            text(cv, String.valueOf(slot + 1), b.right - 26, b.top + 34, 15, frank7, alpha(ink, 0.5f), Paint.Align.RIGHT);
+            textFit(cv, st.label(), b.centerX(), b.top + 58, 30, frank7, ink, Paint.Align.CENTER, b.width() - 60);
+            String mr = more > 0 ? "+" + more : "";
+            float tw = measure(freq, 20, frank4), mw = more > 0 ? measure(mr, 20, frank7) + 10 : 0;
+            float total = 23 + 10 + mw + tw;
+            float gx = b.centerX() - total / 2;
+            bars(cv, gx + 23, b.top + 96, level, alpha(ink, 0.85f), alpha(ink, 0.2f), 16);
+            if (more > 0) text(cv, mr, gx + 33, b.top + 96, 20, frank7, 0xFF8A4A0C, Paint.Align.LEFT);
+            text(cv, freq, gx + 33 + mw, b.top + 96, 20, frank4, ink, Paint.Align.LEFT);
+        });
+        // where we are: a brass bar
+        float max2 = maxScroll();
+        if (max2 > 0) {
+            box(c, 540, 648, 740, 653, 3, 0x66000000);
+            float tw = Math.max(36, 200 * cols / (float) Math.max(cols, columns()));
+            float pos = Math.max(0, Math.min(1, scroll / max2));
+            float tx = 540 + (200 - tw) * (1 - pos);
+            boxV(c, tx, 648, tx + tw, 653, 3, 0xFFF4D58E, 0xFFB9852E);
+        }
+    }
+
+    /** Engraved words on wood (the shadow is set by the caller); returns the width. */
+    private float engraved(Canvas c, String s, float x, float y, float size, Typeface f, int color) {
+        tp.setTypeface(f);
+        tp.setTextSize(size);
+        tp.setColor(color);
+        tp.setTextAlign(Paint.Align.LEFT);
+        c.drawText(s, x, y, tp);
+        return tp.measureText(s);
+    }
+
+    /** The first drawn retro, used only if its pictures are missing. */
+    private void drawRetroDrawn(Canvas c, Now n) {
         // brass plates: tools, stereo, AF
         float x = tools(c, 32, 30, 50, 18, frank7, P.ink, P.ink, 16, (cv, b, warn) -> {
             box(cv, b.left, b.top, b.right, b.bottom, 8, P.chip);
@@ -1503,7 +1765,143 @@ final class ClassicView extends View {
     }
 
     // =================================================================== C · טרנזיסטור
+    /**
+     * טרנזיסטור, from the GPT parts: cream tiles (lit = glossy red, empty = dark with a stitch),
+     * chrome pills, a red speaker panel with the station window, signal bars, the next-frequency
+     * pill, chrome seek pills and round step knobs. Night: a dark display in a glowing bezel.
+     */
     private void drawTransistor(Canvas c, Now n) {
+        if (art("transistor/speaker") == null) { drawTransistorDrawn(c, n); return; }
+        final int INK = 0xFF2A1C16, RED = 0xFFB5121B, DARK = 0xFF1E1E1E;
+        final float dk = night ? 0.72f : 1f;
+
+        // left top: chrome tools, the lists as cream pills (the active one lit chrome)
+        float tx = tools(c, 26, 18, 56, 18, rubik6, DARK, DARK, 18, (cv, b, warn) -> {
+            boolean down = pressedOn(b);
+            nine(cv, art("transistor/chrome"), 80, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 26, true, artPaint(dk * (down ? 0.85f : 1f), 1f));
+            if (warn) line(cv, b.left + 4, b.top + 4, b.right - 4, b.bottom - 4, 22, 0xFFFFAA3C, 2);
+        });
+        lists(c, tx + 14, 810, 18, 56, 18, 22, rubik6, rubik4, RED, INK,
+                (cv, b, on) -> nine(cv, art(on ? "transistor/chrome_on" : "transistor/pill"), 80, b.left, b.top, b.right, b.bottom, 26, true, artPaint(on ? 1f : dk, 1f)),
+                (cv, b, on) -> pic(cv, art("transistor/knob_cream"), b.centerX() - 28, b.centerY() - 28, b.centerX() + 28, b.centerY() + 28, artPaint(dk, 1f)));
+
+        // the station tiles, 4 × 2
+        strip(c, new RectF(26, 92, 810, 656), 4, 2, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+            if (st == null) {
+                nine(cv, art("transistor/tile_empty"), 90, b.left, b.top, b.right, b.bottom, 34, true, artPaint(night ? 0.8f : 1f, 1f));
+                text(cv, "+", b.centerX(), b.centerY() + 16, 46, rubik4, 0xFFEFE4D2, Paint.Align.CENTER);
+                return;
+            }
+            boolean down = pressedOn(b);
+            float dy = down ? 3 : 0;
+            if (on) blob(cv, b.centerX(), b.centerY(), b.width() * 0.75f, b.height() * 0.62f, alpha(0xFFFF281E, night ? 0.45f : 0.25f));
+            nine(cv, art(on ? "transistor/tile_on" : "transistor/tile"), on ? 96 : 90, b.left, b.top + dy, b.right, b.bottom + dy, 36, true,
+                    artPaint((night && !on ? 0.78f : 1f) * (down ? 0.9f : 1f), 1f));
+            if (manual) line(cv, b.left + 14, b.top + 14 + dy, b.right - 14, b.bottom - 14 + dy, 22, alpha(RED, 0.8f), 2.5f);
+            int ink = on ? 0xFFFFFFFF : INK;
+            text(cv, String.valueOf(slot + 1), b.right - 40, b.top + 50 + dy, 18, rubik4, alpha(ink, 0.55f), Paint.Align.RIGHT);
+            if (more > 0) {
+                String m = "+" + more;
+                float mw = measure(m, 13, rubik8) + 10;
+                box(cv, b.left + 30, b.top + 32 + dy, b.left + 30 + Math.max(26, mw), b.top + 54 + dy, 11, on ? 0xFFFFFFFF : RED);
+                text(cv, m, b.left + 30 + Math.max(26, mw) / 2, b.top + 48 + dy, 13, rubik8, on ? RED : 0xFFFFFFFF, Paint.Align.CENTER);
+            }
+            float ns = fitSize(st.label(), 27, rubik8, b.width() - 68);
+            text(cv, st.label(), b.right - 34, b.bottom - 84 + dy, ns, rubik8, ink, Paint.Align.RIGHT);
+            float fw = text(cv, freq, b.right - 34, b.bottom - 50 + dy, 21, rubik4, ink, Paint.Align.RIGHT);
+            bars(cv, b.right - 34 - fw - 8, b.bottom - 52 + dy, level, alpha(ink, 0.9f), alpha(ink, 0.25f), 18);
+        });
+        posbar(c, 318, 684, 200, night ? 0x1FFFFFFF : 0x242A1C16, RED);
+
+        // the red speaker panel
+        float px = 830, py = 14, pw = 426, ph = 692;
+        p.reset();
+        p.setColor(0x02000000);
+        p.setShadowLayer(22, 0, 14, night ? 0x99000000 : 0x4D000000);
+        r.set(px + 10, py + 10, px + pw - 10, py + ph - 10);
+        c.drawRoundRect(r, 50, 50, p);
+        p.clearShadowLayer();
+        nine(c, art("transistor/speaker"), 120, px, py, px + pw, py + ph, 62, true, artPaint(night ? 0.82f : 1f, 1f));
+        // stereo · AF
+        tp.setShadowLayer(2, 0, 1, 0x99000000);
+        tp.setLetterSpacing(0.12f);
+        float aw = engraved(c, "AF", px + 40, py + 84, 14, rubik8, n.af ? 0xFFFFE9E3 : 0x80FFE9E3);
+        tp.setTextAlign(Paint.Align.LEFT);
+        float sw = measure("STEREO", 14, rubik8) * 1.12f;
+        engraved(c, "STEREO", px + pw - 40 - sw, py + 84, 14, rubik8, n.stereo ? 0xFFFFE9E3 : 0x80FFE9E3);
+        tp.setLetterSpacing(0);
+        tp.clearShadowLayer();
+        if (n.stereo) {
+            p.reset(); p.setAntiAlias(true); p.setColor(0xFFFFFFFF); p.setShadowLayer(8, 0, 0, 0xFFFFFFFF);
+            c.drawCircle(px + pw - 40 - sw - 12, py + 79, 4, p);
+            p.clearShadowLayer();
+        }
+        add(px + 30, py + 60, px + 50 + aw, py + 96, () -> ctl.setAfWanted(!core.afOn()), null);
+
+        // the station window (night: a dark display in the glowing bezel)
+        float dx = px + 34, dy = py + 100, dw = pw - 68, dh = 186;
+        int nc, fc, rc;
+        if (night) {
+            boxV(c, dx, dy, dx + dw, dy + dh, 30, 0xFF2A0C0C, 0xFF0B0505);
+            nine(c, art("transistor/bezel"), 120, dx - 6, dy - 6, dx + dw + 6, dy + dh + 6, 40, false, artPaint(1f, 1f));
+            nc = 0xFFFFE3D6; fc = 0xFFFF4A3A; rc = 0xB3FFD2C8;
+        } else {
+            nine(c, art("transistor/window"), 70, dx, dy, dx + dw, dy + dh, 30, true, artPaint(1f, 1f));
+            nc = INK; fc = RED; rc = 0xA62A1C16;
+        }
+        float ns = fitSize(n.name, 40, rubik8, dw - 52);
+        text(c, n.name, dx + dw - 26, dy + 66, ns, rubik8, n.noConn ? 0xFFFFAA3C : nc, Paint.Align.RIGHT);
+        add(dx, dy, dx + dw, dy + 76, this::nameTap, a::showFrequencies);
+        if (night) tp.setShadowLayer(12, 0, 0, 0xCCFF3C28);
+        float fq = text(c, n.freq, dx + 26, dy + 132, 50, rubik8, fc, Paint.Align.LEFT);
+        tp.clearShadowLayer();
+        add(dx, dy + 82, dx + 40 + fq, dy + 140, a::askFrequency, null);
+        if (!n.sub.startsWith("תדר נוסף")) textFit(c, n.sub, dx + dw - 26, dy + 128, 16, rubik4, rc, Paint.Align.RIGHT, dw - fq - 70);
+        ruler(c, new RectF(dx + 26, dy + 140, dx + dw - 26, dy + 178), 16, nc, alpha(nc, 0.4f), rc, rubik4, 11, fc, night ? 0x99FF3C28 : 0, 0);
+
+        // signal: the GPT bars, lit up to the level
+        Bitmap bars = art("transistor/bars");
+        if (bars != null) {
+            float bl = px + pw / 2 - 70, bt = py + 304, bwid = 140, bh = 84;
+            pic(c, bars, bl, bt, bl + bwid, bt + bh, artPaint(1f, 0.28f));
+            c.save();
+            c.clipRect(bl, bt, bl + bwid * Math.max(0, Math.min(4, n.level)) / 4f, bt + bh);
+            pic(c, bars, bl, bt, bl + bwid, bt + bh, artPaint(1f, 1f));
+            c.restore();
+        }
+
+        // the station's other frequency (or a suggestion) on a cream pill
+        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
+        if (tag != null) {
+            RectF tb = new RectF(px + 46, py + 404, px + pw - 46, py + 462);
+            boolean down = pressedOn(tb);
+            nine(c, art("transistor/pill"), 80, tb.left, tb.top + (down ? 2 : 0), tb.right, tb.bottom + (down ? 2 : 0), 28, true, artPaint(down ? 0.9f : 1f, 1f));
+            float ts = fitSize(tag, 19, rubik6, tb.width() - 50);
+            text(c, tag, tb.centerX(), tb.centerY() + 7, ts, rubik6, RED, Paint.Align.CENTER);
+            if (n.pill != null) add(tb.left, tb.top, tb.right, tb.bottom, n.pillTap, n.pillHold);
+            else add(tb.left, tb.top, tb.right, tb.bottom, ctl::nextFrequencyOfCurrent, a::showFrequencies);
+        }
+
+        // seek: chrome pills; step: round chrome knobs
+        RectF sd = new RectF(px + 46, py + 478, px + 212, py + 544), su = new RectF(px + pw - 212, py + 478, px + pw - 46, py + 544);
+        for (RectF b : new RectF[]{sd, su}) {
+            boolean down = pressedOn(b);
+            nine(c, art("transistor/chrome"), 80, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 30, true, artPaint(down ? 0.85f : 1f, 1f));
+            icon(c, b == sd ? SEEK_L : SEEK_R, b.centerX(), b.centerY() + (down ? 2 : 0), 30, DARK, 2.8f);
+        }
+        RectF td = new RectF(px + 74, py + 556, px + 166, py + 648), tu = new RectF(px + pw - 166, py + 556, px + pw - 74, py + 648);
+        for (RectF b : new RectF[]{td, tu}) {
+            boolean down = pressedOn(b);
+            blob(c, b.centerX(), b.bottom - 4, 44, 10, 0x66000000);
+            pic(c, art("transistor/knob"), b.left + (down ? 3 : 0), b.top + (down ? 3 : 0), b.right - (down ? 3 : 0), b.bottom - (down ? 3 : 0), artPaint(down ? 0.88f : 1f, 1f));
+            icon(c, b == td ? STEP_L : STEP_R, b.centerX(), b.centerY(), 30, DARK, 2.8f);
+            text(c, "0.1", b.centerX(), b.bottom + 16, 15, rubik8, 0xFFFFE9E3, Paint.Align.CENTER);
+        }
+        seekStepHits(sd, td, su, tu);
+    }
+
+    /** The first drawn transistor, used only if its pictures are missing. */
+    private void drawTransistorDrawn(Canvas c, Now n) {
         // the red radio on the right
         float L = 826, R = 1256, T = 24, B = 696;
         p.reset();
@@ -1635,7 +2033,7 @@ final class ClassicView extends View {
         if (n.pill != null) pill(c, R - 24, sy - 6, n, 17, heebo7, alpha(P.acc, 0.14f), P.acc, P.ink, 10, Paint.Align.RIGHT);
         else {
             String right = n.sub;
-            String left = n.counter != null && n.counter[1] > 1 && !right.startsWith("תדר ") ? "תדר " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : "";
+            String left = n.counter != null && n.counter[1] > 1 && !right.startsWith("תדר ") ? "תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : "";
             float lw = left.isEmpty() ? 0 : measure(left, 18, heebo4) + 16;
             textFit(c, right, R - 24, sy, 18, heebo4, P.dim, Paint.Align.RIGHT, avail - lw);
             if (!left.isEmpty()) text(c, left, L + 24, sy, 18, heebo4, P.acc, Paint.Align.LEFT);
@@ -1693,6 +2091,8 @@ final class ClassicView extends View {
                 downX = lastX = x;
                 downY = y;
                 dragging = swiping = listSwiping = longDone = false;
+                pressing = true;
+                invalidate();
                 scrollAt = -1;
                 downScroll = scroll;
                 postDelayed(longPress, 550);
@@ -1700,6 +2100,7 @@ final class ClassicView extends View {
             case MotionEvent.ACTION_MOVE:
                 if (!dragging && !swiping && !listSwiping && Math.abs(x - downX) > 10) {
                     removeCallbacks(longPress);
+                    pressing = false;
                     if (rulerRect.contains(downX, downY)) dragging = true;
                     else if (stripRect.contains(downX, downY)) { swiping = true; downScroll = scroll; downX = x; }
                     else if (listRect.contains(downX, downY) && listMax > 0) { listSwiping = true; downX = x; downScroll = listScroll; }
@@ -1743,10 +2144,10 @@ final class ClassicView extends View {
                     listSwiping = false;
                 } else if (!longDone) {
                     Hit h = find(x, y);
-                    if (h != null && h.tap != null) h.tap.run();
+                    if (h != null && h.tap != null) { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); h.tap.run(); }
                     else if (rulerRect.contains(x, y)) tapScale(x);
                 }
-                dragging = swiping = listSwiping = false;
+                dragging = swiping = listSwiping = pressing = false;
                 recycleVt();
                 if (scrollAt < 0) {
                     float unit = snapUnit(), snap = Math.round(scroll / unit) * unit;
@@ -1757,7 +2158,8 @@ final class ClassicView extends View {
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(longPress);
                 if (swiping) scrollToPos(Math.round(scroll / snapUnit()) * snapUnit());
-                dragging = swiping = listSwiping = false;
+                dragging = swiping = listSwiping = pressing = false;
+                invalidate();
                 dragPreview = -1;
                 recycleVt();
                 return true;
@@ -1788,6 +2190,8 @@ final class ClassicView extends View {
         Hit h = find(downX, downY);
         if (h != null && h.hold != null) {
             longDone = true;
+            pressing = false;
+            invalidate();
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             h.hold.run();
         }

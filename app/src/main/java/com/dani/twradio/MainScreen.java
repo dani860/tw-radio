@@ -736,7 +736,7 @@ final class MainScreen {
         }
 
         int[] fc = ctl.frequencyCounter();
-        altChip.setText(fc != null ? "עוד תדר · " + Math.max(1, fc[0]) + " מתוך " + fc[1] : "");
+        altChip.setText(fc != null ? "תדר נוסף לתחנה · " + Math.max(1, fc[0]) + " מתוך " + fc[1] : "");
         altChip.setVisibility(fc != null ? View.VISIBLE : View.GONE);
         joinChip.setVisibility(ctl.offerJoin() ? View.VISIBLE : View.GONE);
         areaChip.setVisibility(ctl.newAreaOffer != null && !ctl.scanning ? View.VISIBLE : View.GONE);
