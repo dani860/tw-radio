@@ -885,7 +885,9 @@ final class ClassicView extends View {
         int count = buttons();
         float pitch = pitch();
         c.save();
-        c.clipRect(b.left - 30, b.top - 30, b.right + 30, b.bottom + 30);
+        // retro: only whole keys show, nothing of the next ones peeks in at the sides
+        float side = Theme.RETRO.equals(id) ? 2 : 30;
+        c.clipRect(b.left - side, b.top - 30, b.right + side, b.bottom + 30);
         for (int slot = 0; slot < count; slot++) {
             int col, row;
             if (rows == 1) { col = slot; row = 0; }
@@ -1299,8 +1301,7 @@ final class ClassicView extends View {
         if (art("retro/window") == null) { drawRetroDrawn(c, n); return; }
         final int INK = 0xFF3A2414, CREAM = 0xFFF3E6CC;
         final float dk = night ? 0.62f : 1f;
-        // the brass bezel round the screen
-        nine(c, art("retro/bezel"), 44, 0, 0, DW, DH, 34, false, artPaint(night ? 0.6f : 1f, 1f));
+        // no bezel round the screen: the wood (the backdrop) runs to every edge, whatever the screen's size
 
         // top: brass plates, the stereo lamp, AF; the lists as leather tabs
         float x = tools(c, 36, 26, 50, 19, frank7, night ? 0xFF6A5030 : INK, night ? 0xFF6A5030 : INK, 14, (cv, b, warn) -> {
