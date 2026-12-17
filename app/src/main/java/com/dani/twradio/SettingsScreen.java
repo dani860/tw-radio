@@ -300,6 +300,7 @@ final class SettingsScreen {
         action("יומן תקשורת", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
         action("מדריך קצר", "איך משתמשים בכל דבר במסך", () -> a.showGuide());
         action("בדיקת גרסה חדשה", "גרסה " + versionName(), () -> a.checkUpdate());
+        action("שמירת קבצי הרדיו של המכשיר", "למפתח: הרדיו המקורי והשירות שלו, בקובץ אחד (אפשר לדיסק און קי)", () -> SystemFiles.start(a));
         action("צעדי ההתחלה מחדש", "אשף הפתיחה: בדיקה, הרשאות, תחנות ומראה", () -> { dlg.dismiss(); a.startWizard(); });
     }
 

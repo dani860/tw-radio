@@ -637,6 +637,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (wizard != null) wizard.onActivityResult(req);
+        if (req == SystemFiles.REQ_SAVE) {
+            if (res == RESULT_OK && data != null && data.getData() != null) SystemFiles.save(this, data.getData());
+            return;
+        }
         if (req != REQ_RESTORE || res != RESULT_OK || data == null || data.getData() == null) return;
         final String json;
         try {

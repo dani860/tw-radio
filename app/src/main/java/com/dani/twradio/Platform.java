@@ -35,6 +35,9 @@ final class Platform {
             "com.hct.radio", "com.android.car.radio", "com.ts.radio", "com.teyes.radio",
             "com.navimods.radio", "com.jancar.services", "com.jancar.radio"};
 
+    /** The radio-related packages this app knows of (for the developer's export of the unit's radio). */
+    static String[] radioPackages() { return PACKAGES.clone(); }
+
     private static final String[] CLASSES = {
             "android.tw.john.TWUtil", "android.microntek.CarManager", "android.hardware.radio.RadioManager"};
 
