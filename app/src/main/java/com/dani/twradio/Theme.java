@@ -16,7 +16,7 @@ public final class Theme {
 
     public static final int LAYOUT_A = 0, LAYOUT_B = 1, LAYOUT_C = 2, LAYOUT_D = 3;
     public static final String MODERN = "classic", FUTURE_ID = "future", RETRO = "retro",
-            TUBES = "tubes", LCD = "lcd", TRANSISTOR = "transistor", FLAP = "flap", BROADCAST = "broadcast";
+            TUBES = "tubes", LCD = "lcd", TRANSISTOR = "transistor", FLAP = "flap", BROADCAST = "broadcast", BASE = "base";
 
     public final String id;
     public final String title;
@@ -57,8 +57,9 @@ public final class Theme {
     public static final Theme TRANSISTOR_T = transistor();
     public static final Theme FLAP_T = flap();
     public static final Theme BROADCAST_T = broadcast();
+    public static final Theme BASE_T = base();
     /** Order in the theme picker. */
-    public static final Theme[] ALL = {BROADCAST_T, MODERN_NIGHT, FUTURE, RETRO_T, TUBES_T, LCD_T, TRANSISTOR_T, FLAP_T};
+    public static final Theme[] ALL = {BASE_T, BROADCAST_T, MODERN_NIGHT, FUTURE, RETRO_T, TUBES_T, LCD_T, TRANSISTOR_T, FLAP_T};
 
     /** The theme to show now: the user's choice (the modern one has a day variant). */
     public static Theme resolve(Store st) {
@@ -110,6 +111,23 @@ public final class Theme {
         t.radius = 18;
         t.nameFont = "heebo"; t.nameWeight = 800; t.nameSize = 96;
         t.freqFont = "heebo"; t.freqWeight = 300; t.freqSize = 44;
+        return t;
+    }
+
+    /** "בסיס": clean and plain, soft rounded surfaces, one blue accent (prototype 17.12, refined by Gemini). */
+    private static Theme base() {
+        Theme t = new Theme(BASE, "בסיס", LAYOUT_A);
+        t.background = new int[]{Color.rgb(18, 21, 27), Color.rgb(11, 13, 17)};
+        t.card = Color.rgb(25, 29, 37); t.cardHi = Color.rgb(61, 139, 255);
+        t.accent = Color.rgb(61, 139, 255); t.accent2 = Color.rgb(47, 111, 224);
+        t.text = Color.rgb(243, 245, 248); t.dim = Color.rgb(138, 147, 163); t.warn = Color.rgb(255, 170, 60);
+        t.cardText = t.text; t.cardDim = t.dim; t.cardOnText = Color.WHITE; t.cardShadow = 0;
+        t.panel = t.card; t.tabOn = Color.rgb(31, 36, 46); t.tabOnText = t.text; t.tabOff = 0; t.tabOffText = t.dim;
+        t.bar = 0; t.barText = t.text; t.arrow = t.card; t.arrowText = t.text;
+        t.radius = 22;
+        t.nameFont = "rubik"; t.nameWeight = 600; t.nameSize = 112;
+        t.freqFont = "rubik"; t.freqWeight = 400; t.freqSize = 64;
+        t.bodyFont = "rubik";
         return t;
     }
 

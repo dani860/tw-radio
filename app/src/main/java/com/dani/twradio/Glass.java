@@ -139,6 +139,11 @@ final class Glass {
                 k.radius = 0.5f;
                 face0 = p.panel; face1 = p.panel; rim = p.panelLine;
                 break;
+            case Theme.BASE:
+                k.radius = 1.3f; k.family = "rubik";
+                face0 = p.chipOn; face1 = p.key; rim = p.chipLine;
+                if (!k.dark) k.shadow = 0x1A142850;
+                break;
             default:   // חדיש
                 k.sheen = k.dark; k.radius = 1.15f;
                 face0 = p.chip; face1 = p.key; rim = k.dark ? 0x26FFFFFF : 0x1F14284F;

@@ -154,6 +154,7 @@ final class ClassicView extends View {
         static Pal of(String id, boolean night) {
             Pal p = new Pal();
             switch (id) {
+                case Theme.BASE: base(p, night); break;
                 case Theme.FUTURE_ID: future(p, night); break;
                 case Theme.RETRO: retro(p, night); break;
                 case Theme.TUBES: tubes(p, night); break;
@@ -181,6 +182,24 @@ final class ClassicView extends View {
             }
             p.keyInk = p.ink; p.keyOnInk = p.ink; p.keyDim = p.dim; p.keyOnDim = p.acc; p.keyOnLine = p.acc;
             p.label = p.dim; p.needle = p.acc; p.thumb = p.acc;
+        }
+
+        /** בסיס. key = surface, chipOn = raised surface, chipLine = hairline, glass = top highlight, lampOff = faint. */
+        static void base(Pal p, boolean n) {
+            if (n) {
+                p.bg0 = 0xFF12151B; p.bg1 = 0xFF0B0D11; p.key = 0xFF191D25; p.chipOn = 0xFF1F242E; p.chipLine = 0x12FFFFFF;
+                p.glass = 0x1AFFFFFF; p.ink = 0xFFF3F5F8; p.dim = 0xFF8A93A3; p.lampOff = 0xFF4A5160;
+                p.acc = 0xFF3D8BFF; p.acc2 = 0xFF2F6FE0; p.keyShadow = 0x59000000; p.ok = 0xFF6FD3A0;
+            } else {
+                p.bg0 = 0xFFE4E8EE; p.bg1 = 0xFFEEF1F5; p.key = 0xFFFFFFFF; p.chipOn = 0xFFF6F8FB; p.chipLine = 0x140A1428;
+                p.glass = 0xE6FFFFFF; p.ink = 0xFF11151C; p.dim = 0xFF5D6676; p.lampOff = 0xFFB4BBC7;
+                p.acc = 0xFF2A6FF0; p.acc2 = 0xFF1F5BD0; p.keyShadow = 0x1F142850; p.ok = 0xFF1E8A57;
+            }
+            p.chip = p.key; p.chipInk = p.ink; p.chipOnInk = p.ink; p.keyInk = p.ink; p.keyOnInk = 0xFFFFFFFF;
+            p.keyDim = p.dim; p.keyOnDim = 0xCCFFFFFF; p.keyOnLine = p.acc; p.manual = p.acc;
+            p.off = p.lampOff; p.barOff = p.lampOff; p.badge = p.chipOn; p.badgeInk = p.dim;
+            p.tick = p.dim; p.minor = (p.dim & 0x00FFFFFF) | 0x4D000000; p.label = p.dim; p.needle = p.acc;
+            p.track = p.chipLine; p.thumb = p.acc;
         }
 
         static void future(Pal p, boolean n) {
@@ -305,6 +324,7 @@ final class ClassicView extends View {
         hits.clear();
         Now n = now();
         switch (id) {
+            case Theme.BASE: drawBase(c, n); break;
             case Theme.FUTURE_ID: drawFuture(c, n); break;
             case Theme.RETRO: drawRetro(c, n); break;
             case Theme.TUBES: drawTubes(c, n); break;
@@ -905,6 +925,124 @@ final class ClassicView extends View {
             bars(cv, gx - tw - 10, b.centerY() + 36, level, on ? P.acc : P.dim, P.barOff, 14);
         });
         posbar(c, 490, 664, 300, P.track, P.acc);
+    }
+
+    // =================================================================== A · בסיס
+    /** A soft surface: shadow, fill (top to bottom), hairline, and a light line along the top edge. */
+    private void surface(Canvas c, RectF b, float rad, int top, int bottom, boolean shadow) {
+        if (shadow && Color.alpha(P.keyShadow) > 0) {
+            p.reset();
+            p.setAntiAlias(true);
+            p.setColor(bottom);
+            p.setShadowLayer(14, 0, 6, P.keyShadow);
+            c.drawRoundRect(b, rad, rad, p);
+            p.clearShadowLayer();
+        }
+        boxV(c, b.left, b.top, b.right, b.bottom, rad, top, bottom);
+        line(c, b.left, b.top, b.right, b.bottom, rad, P.chipLine, 1.5f);
+        // the top light: a thin bright arc just inside the upper edge
+        c.save();
+        c.clipRect(b.left, b.top, b.right, b.top + rad * 0.6f);
+        line(c, b.left + 1, b.top + 1, b.right - 1, b.bottom, rad - 1, P.glass, 1.2f);
+        c.restore();
+    }
+
+    /** A round control: an outer ring, a raised inner disc, the icon. */
+    private void roundKey(Canvas c, float cx, float cy, float d, int kind) {
+        float R = d / 2;
+        p.reset();
+        p.setAntiAlias(true);
+        p.setColor(P.bg1);
+        c.drawCircle(cx, cy, R, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f);
+        p.setColor(P.chipLine);
+        c.drawCircle(cx, cy, R - 0.75f, p);
+        p.setStyle(Paint.Style.FILL);
+        r.set(cx - R + 6, cy - R + 6, cx + R - 6, cy + R - 6);
+        surface(c, r, R - 6, P.chipOn, P.key, true);
+        icon(c, kind, cx, cy, d * 0.4f, P.ink, 2.2f);
+    }
+
+    private void drawBase(Canvas c, Now n) {
+        // top: tools on the left (square), the lists as one selector on the right
+        tools(c, 32, 24, 56, 17, rubik6, P.ink, P.ink, 18, (cv, b, warn) -> {
+            surface(cv, b, 16, P.chipOn, P.key, true);
+            if (warn) line(cv, b.left, b.top, b.right, b.bottom, 16, 0xFFFFAA3C, 1.5f);
+        });
+        float left = 600, right = 1248;
+        RectF seg = new RectF(left, 24, right, 80);
+        box(c, seg.left, seg.top, seg.right, seg.bottom, 16, P.key);
+        line(c, seg.left, seg.top, seg.right, seg.bottom, 16, P.chipLine, 1.5f);
+        lists(c, left + 4, right - 4, 28, 48, 19, 24, rubik6, rubik4, P.ink, P.dim,
+                (cv, b, on) -> { if (on) surface(cv, b, 12, P.chipOn, P.chipOn, true); },
+                (cv, b, on) -> box(cv, b.right + 1, b.top + 12, b.right + 2, b.bottom - 12, 0, P.lampOff));
+
+        // the station: name on the right, frequency on the left
+        int nameInk = n.noConn ? 0xFFFFAA3C : (n.guess ? P.dim : P.ink);
+        float nameSize = fitSize(n.name, n.noConn ? 64 : 112, rubik6, 760);
+        text(c, n.name, 1232, 252, nameSize, rubik6, nameInk, Paint.Align.RIGHT);
+        add(472, 140, 1232, 262, this::nameTap, a::showFrequencies);
+        if (n.pill != null) pill(c, 1232, 300, n, 19, rubik6, P.chipOn, alpha(P.acc, 0.7f), P.ink, 14, Paint.Align.RIGHT);
+        else textFit(c, n.sub, 1232, 308, 22, rubik4, P.dim, Paint.Align.RIGHT, 760);
+
+        float fw = measure(n.freq, 64, rubik4);
+        text(c, n.freq, 48, 250, 64, rubik4, P.ink, Paint.Align.LEFT);
+        text(c, n.unit, 48 + fw + 10, 250, 22, rubik4, P.dim, Paint.Align.LEFT);
+        add(40, 180, 48 + fw + 80, 262, a::askFrequency, null);
+        // small tags under the frequency: reception, stereo, AF
+        float tx = 48, ty = 276, th = 30;
+        RectF t1 = new RectF(tx, ty, tx + 44, ty + th);
+        line(c, t1.left, t1.top, t1.right, t1.bottom, 9, P.chipLine, 1.5f);
+        bars(c, t1.right - 12, t1.bottom - 8, n.level, P.acc, P.lampOff, 14);
+        tx = t1.right + 8;
+        float w2 = measure("STEREO", 14, rubik6) + 24;
+        line(c, tx, ty, tx + w2, ty + th, 9, P.chipLine, 1.5f);
+        text(c, "STEREO", tx + w2 / 2, ty + 20, 14, rubik6, n.stereo ? P.ok : P.lampOff, Paint.Align.CENTER);
+        tx += w2 + 8;
+        float w3 = measure("AF", 14, rubik6) + 24;
+        line(c, tx, ty, tx + w3, ty + th, 9, P.chipLine, 1.5f);
+        text(c, "AF", tx + w3 / 2, ty + 20, 14, rubik6, n.af ? P.acc : P.lampOff, Paint.Align.CENTER);
+        add(tx - 4, ty - 8, tx + w3 + 4, ty + th + 8, () -> ctl.setAfWanted(!core.afOn()), null);
+
+        // tuning: seek and step as round keys on both sides of the scale
+        float cy = 382;
+        roundKey(c, 86, cy, 76, SEEK_L);
+        roundKey(c, 168, cy, 64, STEP_L);
+        roundKey(c, 1112, cy, 64, STEP_R);
+        roundKey(c, 1194, cy, 76, SEEK_R);
+        seekStepHits(new RectF(48, cy - 38, 124, cy + 38), new RectF(136, cy - 32, 200, cy + 32),
+                new RectF(1156, cy - 38, 1232, cy + 38), new RectF(1080, cy - 32, 1144, cy + 32));
+        ruler(c, new RectF(224, 348, 1056, 418), 40, alpha(P.dim, 0.55f), P.minor, P.dim, rubik4, 14, P.acc, 0, alpha(P.dim, 0.6f));
+
+        // the buttons: 4 × 2, a page at a time
+        strip(c, new RectF(48, 448, 1232, 684), 4, 2, 16, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+            float rad = 22;
+            if (st == null) {
+                box(cv, b.left, b.top, b.right, b.bottom, rad, alpha(P.key, 0.4f));
+                line(cv, b.left, b.top, b.right, b.bottom, rad, P.chipLine, 1.5f);
+                dashed(cv, b.left + 10, b.top + 10, b.right - 10, b.bottom - 10, rad - 8, alpha(P.lampOff, 0.6f), 1.5f);
+                text(cv, "+", b.centerX(), b.centerY() + 11, 34, rubik4, P.lampOff, Paint.Align.CENTER);
+                return;
+            }
+            if (on) {
+                glow(cv, b.left + 6, b.top + 8, b.right - 6, b.bottom + 4, rad, alpha(P.acc, 0.55f), 22);
+                boxV(cv, b.left, b.top, b.right, b.bottom, rad, mix(P.acc, 0xFFFFFFFF, 0.08f), P.acc2);
+                cv.save();
+                cv.clipRect(b.left, b.top, b.right, b.top + rad * 0.6f);
+                line(cv, b.left + 1, b.top + 1, b.right - 1, b.bottom, rad - 1, 0x40FFFFFF, 1.2f);
+                cv.restore();
+            } else {
+                surface(cv, b, rad, P.chipOn, P.key, true);
+                if (manual) line(cv, b.left, b.top, b.right, b.bottom, rad, alpha(P.acc, 0.8f), 2);
+            }
+            int ink = on ? P.keyOnInk : P.ink, sub = on ? P.keyOnDim : P.dim;
+            textFit(cv, st.label(), b.right - 22, b.centerY() + 4, 27, rubik6, ink, Paint.Align.RIGHT, b.width() - 70);
+            text(cv, freq, b.right - 22, b.centerY() + 34, 16, rubik4, sub, Paint.Align.RIGHT);
+            bars(cv, b.left + 18 + 4 * 4 + 3 * 3, b.top + 30, level, on ? 0xFFFFFFFF : P.acc, on ? 0x59FFFFFF : P.lampOff, 14);
+            badge(cv, b.left + 54, b.top + 14, more, on ? 0x33FFFFFF : P.badge, on ? 0xFFFFFFFF : P.badgeInk, rubik6);
+        });
+        posbar(c, 540, 702, 200, P.chipLine, P.acc);
     }
 
     /** "סטריאו" and "AF" as two chips; returns the right edge. */
