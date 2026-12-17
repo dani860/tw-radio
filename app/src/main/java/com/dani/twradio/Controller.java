@@ -207,6 +207,12 @@ public final class Controller implements RadioCore.Listener {
             Store.Station p = store.byPi(core.pi);
             if (p != null) return p;
             if (s != null && s.pi != 0 && s.pi != core.pi) return null; // not who we thought
+            // a station only the map put here, with no code of its own, and a code arrives that
+            // no station has: it is someone else (unless the user said yes here)
+            if (s != null && s.pi == 0) {
+                Store.Freq f = s.find(core.freq);
+                if (f != null && f.mapOnly() && !s.yesHere.contains(f.raw + "@" + Store.zone())) return null;
+            }
         }
         return s;
     }

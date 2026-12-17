@@ -473,6 +473,8 @@ public class MainActivity extends Activity implements Controller.UiListener {
         if (st != null) {
             items.add("שנה שם");
             acts.add(() -> askText("שם התחנה", st.label(), s -> { st.customName = s; store.save(); render(); }));
+            items.add("התדרים של התחנה (הוספה והסרה)");
+            acts.add(() -> showFrequencies(st));
             items.add("הזזה למקום אחר");
             acts.add(() -> moveSlot(slot));
             items.add("מחק מהכפתור");
@@ -599,8 +601,9 @@ public class MainActivity extends Activity implements Controller.UiListener {
         new Glass.Builder(this)
                 .setTitle(title)
                 .setItems(new String[]{"הוסף לרשימה הנוכחית", "שנה שם", "מחק תחנה",
-                        "צבע", "מזג עם תחנה אחרת (אותה תחנה בשני שמות)", "הפרד תדר לתחנה נפרדת"}, (d, w0) -> {
+                        "צבע", "מזג עם תחנה אחרת (אותה תחנה בשני שמות)", "הפרד תדר לתחנה נפרדת", "התדרים של התחנה (הוספה והסרה)"}, (d, w0) -> {
                     int w = w0 + 1;
+                    if (w == 7) { showFrequencies(st); return; }
                     if (w == 1) {
                         Store.PresetList l = store.active();
                         l.set(l.firstEmpty(), st.id);
@@ -949,8 +952,13 @@ public class MainActivity extends Activity implements Controller.UiListener {
 
     /** All frequencies of the playing station, big, with a quality meter; tap one to play it. */
     void showFrequencies() {
-        final Store.Station st = ctl.currentStation();
+        Store.Station st = ctl.currentStation();
         if (st == null) { toastDialog("לתחנה הזו עדיין אין תדרים נוספים."); return; }
+        showFrequencies(st);
+    }
+
+    /** All the station's frequencies: tap to play, ✕ to take one off, "+ הוסף תדר" to add. */
+    void showFrequencies(final Store.Station st) {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(8), dp(16), dp(8));
@@ -987,6 +995,15 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 info.addView(text(on ? "מתנגן עכשיו · " + extra : extra, 15, TEXT_DIM, false));
                 row.addView(info, new LinearLayout.LayoutParams(-2, -2));
                 row.setOnClickListener(v -> ctl.tuneTo(f.raw, ok -> fill[0].run()));
+                TextView del = text("✕", 26, TEXT_DIM, false);
+                del.setGravity(Gravity.CENTER);
+                del.setPadding(dp(18), 0, 0, 0);
+                del.setContentDescription("הסר את התדר");
+                del.setOnClickListener(v -> new Glass.Builder(this)
+                        .setMessage("להסיר את " + RadioCore.formatFreq(f.raw) + " מ" + st.label() + "?")
+                        .setPositiveButton("הסר", (d2, w2) -> { store.dropFreq(st, f.raw); fill[0].run(); render(); })
+                        .setNegativeButton("ביטול", null).show());
+                row.addView(del, new LinearLayout.LayoutParams(dp(56), dp(72)));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(120));
                 lp.bottomMargin = dp(12);
                 box.addView(row, lp);
@@ -996,6 +1013,24 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 for (int r : st.ghosts) g.append(RadioCore.formatFreq(r)).append("  ");
                 box.addView(text(g.toString(), 14, TEXT_DIM, false));
             }
+            TextView add = text("+  הוסף תדר", 22, ACCENT, true);
+            add.setGravity(Gravity.CENTER);
+            GradientDrawable ab = new GradientDrawable();
+            ab.setCornerRadius(dp(16));
+            ab.setStroke(Math.max(1, dp(2)), (ACCENT & 0x00FFFFFF) | 0x88000000);
+            add.setBackground(ab);
+            add.setOnClickListener(v -> askText("תדר להוסיף ל" + st.label() + " (למשל 102.3)", core.freq > 0 && st.find(core.freq) == null ? RadioCore.formatFreq(core.freq) : "", s2 -> {
+                try {
+                    double v2 = Double.parseDouble(s2.trim());
+                    int raw = v2 < 200 ? (int) Math.round(v2 * 100) : (int) Math.round(v2);
+                    store.attachFreq(st, raw);
+                    fill[0].run();
+                    render();
+                } catch (NumberFormatException e) { toastDialog("תדר לא תקין"); }
+            }));
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(72));
+            alp.bottomMargin = dp(12);
+            box.addView(add, alp);
             note.setText(ctl.testing ? ctl.testingNote : "הפסים: איך התדר נקלט כאן, סטריאו, וכמה מהר מגיע השם.");
             box.addView(note);
         };

@@ -729,6 +729,14 @@ final class BroadcastView extends View {
         tp.clearShadowLayer();
         tp.setLetterSpacing(0);
         text(c, unit, x + 12, base, 24, fReg, k(0x99D8E4F2), Paint.Align.LEFT);
+        // a quiet keypad mark over the unit: the number can be tapped to type a frequency
+        if (!preview) {
+            p.reset();
+            p.setAntiAlias(true);
+            p.setColor(k(0x66D8E4F2));
+            float kx = x + 14, ky = top + box * 0.22f;
+            for (int r = 0; r < 3; r++) for (int q = 0; q < 3; q++) c.drawCircle(kx + q * 9, ky + r * 9, 2.4f, p);
+        }
         if (!preview) hits.add(new Hit(new RectF(x0, top, x0 + total, top + box), a::askFrequency, null));
     }
 

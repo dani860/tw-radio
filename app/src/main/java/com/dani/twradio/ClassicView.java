@@ -1076,6 +1076,11 @@ final class ClassicView extends View {
         float fw = measure(n.freq, 64, rubik4);
         text(c, n.freq, 48, 250, 64, rubik4, P.ink, Paint.Align.LEFT);
         text(c, n.unit, 48 + fw + 10, 250, 22, rubik4, P.dim, Paint.Align.LEFT);
+        // a quiet keypad mark: the number can be tapped to type a frequency
+        p.reset();
+        p.setAntiAlias(true);
+        p.setColor(P.lampOff);
+        for (int rr = 0; rr < 3; rr++) for (int q = 0; q < 3; q++) c.drawCircle(48 + fw + 12 + q * 8, 206 + rr * 8, 2.2f, p);
         add(40, 180, 48 + fw + 80, 262, a::askFrequency, null);
         // small tags under the frequency: reception, stereo, AF
         float tx = 48, ty = 276, th = 30;
