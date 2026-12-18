@@ -5,6 +5,9 @@
     <base-config>
         <trust-anchors>
             <certificates src="system" />
+            <!-- a filtered internet (NetFree and the like) opens secure connections with its own
+                 certificate: trusted once the user installed it on the unit -->
+            <certificates src="user" />
             <certificates src="@raw/ca_digicert_g2" />
             <certificates src="@raw/ca_digicert_g3" />
             <certificates src="@raw/ca_usertrust_rsa" />
