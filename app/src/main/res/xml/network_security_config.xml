@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The unit's own list of trusted roots can be old (TopWay: "Trust anchor not found" on GitHub).
+     The roots GitHub and its download servers use ship with the app, next to the system ones. -->
+<network-security-config>
+    <base-config>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/ca_digicert_g2" />
+            <certificates src="@raw/ca_digicert_g3" />
+            <certificates src="@raw/ca_usertrust_rsa" />
+            <certificates src="@raw/ca_usertrust_ecc" />
+            <certificates src="@raw/ca_isrg_x1" />
+            <certificates src="@raw/ca_isrg_x2" />
+            <certificates src="@raw/ca_sectigo_e46" />
+            <certificates src="@raw/ca_sectigo_r46" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
