@@ -2125,12 +2125,12 @@ final class ClassicView extends View {
         // the name on the right of the glass, the station's text under it
         float nameW = ir - (digitsRight + 110);
         float nameSize = fitSize(n.name, 50, heebo8, nameW);
-        boolean more = n.counter != null && n.counter[1] > 1;
+        boolean hasMore = n.counter != null && n.counter[1] > 1;
         text(c, n.name, ir, T + 126, nameSize, heebo8, n.noConn ? 0xFF8A3A0A : (n.guess ? alpha(INK, 0.7f) : INK), Paint.Align.RIGHT);
         add(ir - nameW, T + 80, ir + 10, T + 140, this::nameTap, a::showFrequencies);
         if (n.pill != null) pill(c, ir, T + 168, n, 17, heebo7, alpha(INK, 0.08f), INK, INK, 6, Paint.Align.RIGHT);
         else textFit(c, n.sub, ir, T + 162, 18, heebo5, alpha(INK, 0.85f), Paint.Align.RIGHT, nameW);
-        if (more && n.pill == null) moreFreq(c, ir, T + 192, Paint.Align.RIGHT, n, heebo7, alpha(INK, 0.1f), alpha(INK, 0.55f), INK);
+        if (hasMore && n.pill == null) moreFreq(c, ir, T + 192, Paint.Align.RIGHT, n, heebo7, alpha(INK, 0.1f), alpha(INK, 0.55f), INK);
         // the lamps and the signal, beside the glass
         float lx = R + 24;
         pic(c, art(n.stereo ? "lcd/led_on" : "lcd/led"), lx, T + 14, lx + 44, T + 58, artPaint(1f, 1f));
