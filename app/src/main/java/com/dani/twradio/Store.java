@@ -279,7 +279,7 @@ public final class Store {
     public final java.util.Set<String> offeredAreas = new java.util.LinkedHashSet<>();
     public boolean wheelControl = true;
     public boolean autoResume = true;     // after start-up / wake: tune back to the last station
-    public String theme = "future";       // "future" or "classic"
+    public String theme = "base";         // new installs start on בסיס
     public int dayNight = 0;              // 0 by the hour, 1 day, 2 night, 3 like the screen
     public boolean animations = true;
     public boolean mediaSession = false;  // show the station to the system's media controls (experimental)
@@ -1073,7 +1073,7 @@ public final class Store {
         if (ofA != null) for (int i = 0; i < ofA.length(); i++) offeredAreas.add(ofA.optString(i));
         wheelControl = root.optBoolean("wheel", true);
         autoResume = root.optBoolean("resume", true);
-        theme = root.optString("theme", "future");
+        theme = root.optString("theme", "base");
         dayNight = root.optInt("dayNight", 0);
         animations = root.optBoolean("anim", true);
         mediaSession = root.optBoolean("media", false);
