@@ -44,7 +44,6 @@ final class Wizard {
             case 4: stations(); break;
             case 5: area(); break;
             case 6: look(); break;
-            case 7: tips(); break;
             default: finish();
         }
     }
@@ -52,6 +51,7 @@ final class Wizard {
     private void finish() {
         step = 0;
         store.wizardDone = true;
+        store.tipsPending = true;   // the tips come on a later start, not right after six steps
         store.save();
         a.render();
     }
@@ -262,7 +262,8 @@ final class Wizard {
     }
 
     // ---------- tips ----------
-    private void tips() {
+    /** A few tips, once, on a start after the first-start steps (not right after them). */
+    void tips() {
         new Glass.Builder(a)
                 .setTitle("כמה דברים שכדאי לדעת")
                 .setMessage("• לחיצה ארוכה על כפתור: שמירה, שינוי שם, הזזה ומחיקה.\n\n"
@@ -271,7 +272,7 @@ final class Wizard {
                         + "• נגיעה במספר התדר הגדול: הקלדת תדר.\n\n"
                         + "אפשר להריץ את ההתחלה הזו שוב: הגדרות ← עזרה ונתונים.")
                 .setCancelable(false)
-                .setPositiveButton("מתחילים", (d, w) -> next())
+                .setPositiveButton("הבנתי", null)
                 .show();
     }
 }

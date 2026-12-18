@@ -136,6 +136,13 @@ public final class Store {
         public final java.util.Set<Integer> dropped = new java.util.TreeSet<>();
         /** The user's answers, by area: "raw@zone" = yes this is the station here / no it is not. */
         public final java.util.Set<String> yesHere = new java.util.TreeSet<>(), noHere = new java.util.TreeSet<>();
+        /** raw@zone → how often another station's code was heard where the user said yes (not saved). */
+        public final java.util.Map<String, Integer> disputed = new java.util.HashMap<>();
+        /** The user's own answer for this frequency in this area: 1 yes, -1 no, 0 none. */
+        public int answerHere(int raw) {
+            String k = snap(raw) + "@" + zone();
+            return yesHere.contains(k) ? 1 : (noHere.contains(k) ? -1 : 0);
+        }
 
         public String label() {
             if (!customName.isEmpty()) return customName;
@@ -270,6 +277,10 @@ public final class Store {
     public boolean israelOnly = false;
     /** The first-start steps (Wizard) were gone through or skipped. */
     public boolean wizardDone = false;
+    /** The tips are still owed: shown once on a later start. */
+    public boolean tipsPending = false;
+    /** The area chosen by hand ("" = by location). Used where there is no location, or when the user prefers it. */
+    public static String manualZone = "";
     public boolean inFront = false;
     /** Lower the radio while navigation speaks (best effort; percent of the normal volume). */
     public boolean duckNav = false;
@@ -540,6 +551,14 @@ public final class Store {
             if (o == st) continue;
             Freq f = o.find(raw);
             if (f == null || (pi == 0 && name.isEmpty())) continue;
+            // the user said "yes, this is X here": a code that passes by (another transmitter
+            // breaking in for a moment) does not take the frequency away; it is only noted
+            String yesKey = snap(raw) + "@" + zone();
+            if (o.yesHere.contains(yesKey)) {
+                o.disputed.merge(yesKey, 1, Integer::sum);
+                RadioCore.get().log("air code on " + raw + " is not " + o.label() + ", but the user said yes here: kept (" + o.disputed.get(yesKey) + ")");
+                continue;
+            }
             if (!o.hasRds()) {
                 o.freqs.remove(f);
                 if (o.freqs.isEmpty()) {
@@ -731,6 +750,7 @@ public final class Store {
      * חיפה…), or else a square of about 30 km; "?" while the place is unknown.
      */
     public static String zone() {
+        if (manualZone != null && !manualZone.isEmpty()) return manualZone;
         LocationTracker lt = LocationTracker.get();
         if (!lt.valid()) return "?";
         Seed.Region r = Seed.regionAt(lt.lat, lt.lon);
@@ -886,6 +906,8 @@ public final class Store {
         root.put("installId", installId);
         root.put("israelOnly", israelOnly);
         root.put("wizardDone", wizardDone);
+        root.put("tipsPending", tipsPending);
+        root.put("manualZone", manualZone);
         root.put("rmBuiltIn", new JSONArray(removedBuiltIn));
         root.put("builtInV", builtInVersion);
         root.put("inFront", inFront);
@@ -1061,6 +1083,8 @@ public final class Store {
         installId = root.optString("installId", "");
         israelOnly = root.optBoolean("israelOnly", false);
         wizardDone = root.optBoolean("wizardDone", false);
+        tipsPending = root.optBoolean("tipsPending", false);
+        manualZone = root.optString("manualZone", "");
         JSONArray rb = root.optJSONArray("rmBuiltIn");
         if (rb != null) for (int i = 0; i < rb.length(); i++) removedBuiltIn.add(rb.optString(i));
         builtInVersion = root.optInt("builtInV", 0);

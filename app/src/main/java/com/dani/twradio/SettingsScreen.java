@@ -244,22 +244,46 @@ final class SettingsScreen {
                     on -> { store.iconLabels = on; changed(); });
             toggle("כפתורים גדולים", "4 כפתורים במסך במקום 5, קל יותר ללחוץ בנסיעה", store.bigButtons,
                     on -> { store.bigButtons = on; changed(); });
-            toggle("תדר גדול יותר", "התדר במרכז המסך, עוד יותר גדול", store.bigFreq,
+            toggle("תדר גדול", "התדר במרכז המסך, עוד יותר גדול", store.bigFreq,
                     on -> { store.bigFreq = on; changed(); });
         } else {
-            toggle("אנימציות", "תנועה עדינה בכפתורים ובמעברים", store.animations, on -> { store.animations = on; store.save(); });
+            toggle("תנועה", "תנועה עדינה בכפתורים ובמעברים", store.animations, on -> { store.animations = on; store.save(); });
             note("ההתאמה האישית המלאה (צבע, זוהר, תנועה, גדלים) שייכת לערכת \"שידור\".");
         }
     }
 
+    private static String[] marked(String[] opts, String cur) {
+        String[] out = new String[opts.length];
+        for (int i = 0; i < opts.length; i++) out[i] = (opts[i].equals(cur) ? "✓  " : "") + opts[i];
+        return out;
+    }
+
     private void reception() {
-        toggle("AF של הרדיו", "הרדיו עובר לבד לתדר אחר של אותה תחנה", core.afOn(), on -> ctl.setAfWanted(on));
+        toggle("מעבר לבד בין תדרי התחנה (AF)", "הרדיו עובר לבד לתדר אחר של אותה תחנה", core.afOn(), on -> ctl.setAfWanted(on));
         toggle("רק תחנות חזקות (LOC)", "כבוי = הסריקה מוצאת גם תחנות חלשות", (core.statusFlags & 0x08) != 0,
                 on -> core.setLoc(on));
-        toggle("REG: גרסה אזורית", "להישאר בגרסה האזורית של התחנה", core.regOn(), on -> core.setReg(on));
-        toggle("מעבר אוטומטי לתדר חזק יותר", "כשהקליטה אובדת, האפליקציה עוברת לתדר אחר של התחנה", store.autoFollow,
+        toggle("להישאר בשידור האזורי (REG)", "להישאר בגרסה האזורית של התחנה", core.regOn(), on -> core.setReg(on));
+        toggle("לעבור לבד לתדר חזק יותר", "כשהקליטה אובדת, האפליקציה עוברת לתדר אחר של התחנה", store.autoFollow,
                 on -> { store.autoFollow = on; store.save(); });
         note("שם לתדר בלי שם מגיע ממפת התדרים הארצית לפי האזור שלך, ומסומן \"כנראה\" עד שהתחנה עצמה מאשרת.");
+        // the area that the answers "זה X? כן / לא" are kept for
+        String now = Store.zone();
+        String shown = "?".equals(now) ? "לא ידוע (אין מיקום)" : (now.startsWith("g") ? "לפי המיקום" : now);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        names.add("לפי המיקום");
+        for (Seed.Region r : Seed.REGIONS) if (!names.contains(r.name)) names.add(r.name);
+        final String[] opts = names.toArray(new String[0]);
+        String cur = Store.manualZone == null || Store.manualZone.isEmpty() ? "לפי המיקום" : Store.manualZone;
+        action("האזור שלי", "עכשיו: " + shown + ". לפיו נשמרות התשובות \"זה X? כן / לא\". נגיעה: לבחור אזור ביד", () ->
+                new Glass.Builder(a)
+                        .setTitle("האזור שלי")
+                        .setItems(marked(opts, cur), (d, w) -> {
+                            Store.manualZone = w == 0 ? "" : opts[w];
+                            store.save();
+                            fill();
+                        })
+                        .setNegativeButton("ביטול", null)
+                        .show());
     }
 
     private void stations() {
@@ -268,7 +292,7 @@ final class SettingsScreen {
         toggle("רק תחנות ישראליות", "לפי קוד התחנה (RDS): תחנה שרשומה מחוץ לישראל לא תופיע בסריקה וברשימות. תחנה בלי קוד תמיד נשארת", store.israelOnly,
                 on -> { store.israelOnly = on; store.save(); });
         int gone = store.removedBuiltIn.size();
-        action("החזרת התחנות המובנות", gone == 0 ? "כל התחנות המובנות נמצאות" : gone + " תחנות מובנות נמחקו; להחזיר אותן",
+        action("להחזיר תחנות שמחקתי", gone == 0 ? "כל התחנות המובנות נמצאות" : gone + " תחנות מובנות נמחקו; להחזיר אותן",
                 () -> {
                     store.restoreBuiltIn();
                     a.toastDialog("התחנות המובנות חזרו ל\"כל התחנות\".");
@@ -279,7 +303,7 @@ final class SettingsScreen {
     }
 
     private void sound() {
-        toggle("להנמיך את הרדיו כשהניווט מדבר", "כשאפליקציית ניווט משמיעה הנחיה, הרדיו יורד ואז חוזר", store.duckNav,
+        toggle("להנמיך בזמן הוראות ניווט", "כשאפליקציית ניווט משמיעה הנחיה, הרדיו יורד ואז חוזר", store.duckNav,
                 on -> { store.duckNav = on; changed(); NavDuck.get(a).apply(store); });
         choice("כמה להנמיך", "עוצמת הרדיו בזמן ההנחיה, מתוך הרגילה", new String[]{"20%", "30%", "50%"},
                 store.duckPercent <= 20 ? 0 : store.duckPercent >= 50 ? 2 : 1,
@@ -288,10 +312,10 @@ final class SettingsScreen {
     }
 
     private void control() {
-        toggle("מקשי ההגה עוברים בין הכפתורים", "הבא / הקודם = הכפתור הבא ברשימה", store.wheelControl,
+        toggle("מקשי ההגה: תחנה הבאה וקודמת", "הבא / הקודם = הכפתור הבא ברשימה", store.wheelControl,
                 on -> { store.wheelControl = on; store.save(); });
         action("מיפוי מקשי ההגה", "לבחור מה עושה כל מקש", () -> a.startActivity(new Intent(a, KeysActivity.class)));
-        toggle("בהדלקה: לחזור לאפליקציה הזו", "אם היא הייתה על המסך כשכיבית את הרכב, היא תחזור במקום הרדיו המקורי", store.returnToApp,
+        toggle("בהדלקת הרכב: לפתוח את הרדיו הזה", "אם היא הייתה על המסך כשכיבית את הרכב, היא תחזור במקום הרדיו המקורי", store.returnToApp,
                 on -> {
                     store.returnToApp = on;
                     store.save();
@@ -299,7 +323,7 @@ final class SettingsScreen {
                 });
         if (store.returnToApp && !WakeReturn.canOpenFromBackground(a))
             action("לאשר \"הצגה מעל אפליקציות אחרות\"", "בלי האישור הזה אנדרואיד לא מרשה לאפליקציה לחזור לבד למסך", this::askOverlay);
-        toggle("בהדלקה: לחזור לתחנה האחרונה", "הרדיו נדלק עם הרכב, על מה שהתנגן", store.autoResume,
+        toggle("בהדלקת הרכב: התחנה האחרונה", "הרדיו נדלק עם הרכב, על מה שהתנגן", store.autoResume,
                 on -> { store.autoResume = on; store.save(); });
         toggle("\"חזור\" לא מכבה את הרדיו", "כבוי = \"חזור\" מכבה את הרדיו, כמו ברדיו המקורי", store.backKeepsPlaying,
                 on -> { store.backKeepsPlaying = on; store.save(); });
@@ -322,12 +346,12 @@ final class SettingsScreen {
         });
         toggle("סימולציה (למפתחים בלבד)", "רדיו מדומה עם תחנות, שמות וטקסט, לבדיקת המסכים במחשב בלי רדיו אמיתי. לא לרכב", RadioCore.get().simulation(),
                 on -> RadioCore.get().setSimulation(on));
-        action("אבחון הרדיו", "בדיקה של כל הפקודות מול הרדיו", () -> a.startActivity(new Intent(a, DiagActivity.class)));
-        action("יומן תקשורת", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
+        action("בדיקת הרדיו", "בדיקה של כל הפקודות מול הרדיו", () -> a.startActivity(new Intent(a, DiagActivity.class)));
+        action("יומן", "לשמירה ולשליחה כשמשהו לא עובד", () -> a.showLog());
         action("מדריך קצר", "איך משתמשים בכל דבר במסך", () -> a.showGuide());
         action("בדיקת גרסה חדשה", "גרסה " + versionName(), () -> a.checkUpdate());
-        action("שמירת קבצי הרדיו של המכשיר", "למפתח: הרדיו המקורי והשירות שלו, בקובץ אחד (אפשר לדיסק און קי)", () -> SystemFiles.start(a));
-        action("צעדי ההתחלה מחדש", "אשף הפתיחה: בדיקה, הרשאות, תחנות ומראה", () -> { dlg.dismiss(); a.startWizard(); });
+        action("קבצי הרדיו של המכשיר (למפתח)", "למפתח: הרדיו המקורי והשירות שלו, בקובץ אחד (אפשר לדיסק און קי)", () -> SystemFiles.start(a));
+        action("להריץ שוב את צעדי הפתיחה", "אשף הפתיחה: בדיקה, הרשאות, תחנות ומראה", () -> { dlg.dismiss(); a.startWizard(); });
     }
 
     private void askOverlay() {

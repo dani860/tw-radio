@@ -68,6 +68,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
             if (store.stations.isEmpty() && core.connected && !sp.getBoolean("welcomed", false)) {
                 sp.edit().putBoolean("welcomed", true).apply();
                 welcome();
+            } else if (store.tipsPending && store.wizardDone) {
+                store.tipsPending = false;
+                store.save();
+                wizard.tips();
             } else askLocation();
             Updater.autoCheck(this);
         } catch (Exception e) {
@@ -370,6 +374,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
         if (askBar != null && (st == null || !(Store.snap(raw) + "@" + st.id).equals(askedKey))) { askBar.dismiss(); askBar = null; }
         if (!core.connected || raw <= 0 || ctl.scanning || ctl.busy || st == null || st.builtIn.isEmpty() || !shown) return;
         if (store.answered(st, raw)) return;
+        if ("?".equals(Store.zone())) return;                 // no place known: an answer would hold everywhere
         if (core.pi != 0) {                                   // the air answers
             if (core.pi == st.pi) store.answer(st, raw, true);
             return;
@@ -1007,6 +1012,30 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 info.addView(text(on ? "מתנגן עכשיו · " + extra : extra, 15, TEXT_DIM, false));
                 row.addView(info, new LinearLayout.LayoutParams(-2, -2));
                 row.setOnClickListener(v -> ctl.tuneTo(f.raw, ok -> fill[0].run()));
+                // the user's own answer for this area: tap to change it (yes ↔ no)
+                final int ans = st.answerHere(f.raw);
+                String zn = Store.zone();
+                String where = "?".equals(zn) || zn.startsWith("g") ? "כאן" : "ב" + zn;
+                String said = ans > 0 ? "✓ שלה " + where : (ans < 0 ? "✕ לא שלה " + where : (f.mapOnly() ? "מהמפה · לא נבדק " + where : "נקלט · לא נשאלת " + where));
+                Integer disp = st.disputed.get(Store.snap(f.raw) + "@" + zn);
+                if (ans > 0 && disp != null) said += " · נשמעה כאן גם תחנה אחרת";
+                TextView mine = text(said, 15, ans > 0 ? ACCENT : TEXT_DIM, ans != 0);
+                mine.setGravity(Gravity.CENTER);
+                mine.setPadding(dp(14), 0, dp(14), 0);
+                GradientDrawable mb = new GradientDrawable();
+                mb.setCornerRadius(dp(14));
+                mb.setStroke(Math.max(1, dp(1)), (TEXT_DIM & 0x00FFFFFF) | 0x66000000);
+                mine.setBackground(mb);
+                mine.setContentDescription("לשנות את התשובה לאזור הזה");
+                mine.setOnClickListener(v -> {
+                    store.answer(st, f.raw, ans <= 0);
+                    ctl.core.log("user: " + f.raw + (ans <= 0 ? " is " : " is not ") + st.label() + " in " + Store.zone() + " (frequencies list)");
+                    fill[0].run();
+                    render();
+                });
+                LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-2, dp(52));
+                ml.setMarginStart(dp(12));
+                row.addView(mine, ml);
                 TextView del = text("✕", 26, TEXT_DIM, false);
                 del.setGravity(Gravity.CENTER);
                 del.setPadding(dp(18), 0, 0, 0);
