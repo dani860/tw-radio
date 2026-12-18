@@ -234,7 +234,10 @@ public final class Seed {
      */
     static boolean likelyHere(int raw) {
         LocationTracker lt = LocationTracker.get();
-        if (!lt.valid()) return true;
+        if (!lt.valid()) {
+            for (Region r : REGIONS) if (r.name.equals(Store.lastZone)) return r.taken(raw);
+            return true;
+        }
         Region r = regionAt(lt.lat, lt.lon);
         return r == null || r.taken(raw);
     }

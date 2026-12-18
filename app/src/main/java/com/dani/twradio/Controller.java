@@ -202,6 +202,13 @@ public final class Controller implements RadioCore.Listener {
      * background, and a different PI (another area, another station) wins.
      */
     public Store.Station currentStation() {
+        // The station the user chose stays the station while it is on one of its frequencies:
+        // a code that breaks in (another transmitter in a valley) does not rename it. Only a
+        // foreign code heard steadily for 20 s says that this is really someone else.
+        Store.Station chosen = store.currentStationId == null ? null : store.stations.get(store.currentStationId);
+        if (chosen != null && core.freq > 0 && chosen.findNear(core.freq) != null
+                && (core.pi == 0 || core.pi == chosen.pi || matches(chosen) || !foreignSettled()))
+            return chosen;
         Store.Station s = store.byFreq(core.freq);
         if (core.pi != 0) {
             Store.Station p = store.byPi(core.pi);
@@ -243,52 +250,90 @@ public final class Controller implements RadioCore.Listener {
         store.currentStationId = st.id;
         store.save();
         core.takeAudio();
-        final List<Store.Freq> cands = st.candidates();
+        List<Store.Freq> all = st.candidates();
+        // at most three tries: sound comes at once on the first, the rest only if it is wrong
+        final List<Store.Freq> cands = new ArrayList<>(all.subList(0, Math.min(3, all.size())));
         setStatus("מכוון ל-" + st.label() + "…");
-        tryCandidate(st, cands, 0);
+        tryCandidate(st, cands, 0, new int[]{0});
     }
 
-    private void tryCandidate(final Store.Station st, final List<Store.Freq> cands, final int i) {
+    /**
+     * Plays the station on its i-th frequency. The frequency is left only when the air says
+     * clearly that it is another station (a foreign code). Silence from RDS proves nothing
+     * (the code can take seconds in a weak spot), so such a frequency is never marked bad,
+     * and when nothing confirms, the first one that was not someone else is where it stays.
+     */
+    private void tryCandidate(final Store.Station st, final List<Store.Freq> cands, final int i, final int[] keep) {
         if (i >= cands.size()) {
-            // nothing confirmed: the button stays as it is; play its best frequency and say so
-            tuneTo(cands.get(0).raw, ok -> {
-                setStatus(st.label() + " לא נקלטת כאן כרגע");
-                core.post(() -> { if (!scanning) setStatus(""); }, 6000);
-            });
+            final int back = keep[0] != 0 ? keep[0] : cands.get(0).raw;
+            core.log("no confirmation for " + st.label() + ", staying on " + back);
+            tuneTo(back, ok -> setStatus(""));
             return;
         }
         final int raw = cands.get(i).raw;
+        if (i > 0) setStatus("מכוון ל-" + st.label() + " · תדר " + (i + 1) + " מתוך " + cands.size());
         tuneTo(raw, ok -> {
             // no RDS from this unit at all: nothing could confirm, so never hop to other frequencies
-            if (!st.hasRds() || cands.size() == 1 || !core.rdsEver) { setStatus(""); return; }
+            if (!st.hasRds() && Seed.piOfName(st.customName) == 0 || cands.size() == 1 || !core.rdsEver) { setStatus(""); return; }
+            // the user said yes here, or it worked here before: trust it, no checking
+            Store.Freq f = st.find(raw);
+            if (st.answerHere(raw) == 1 || (f != null && f.localScore() > 0)) { setStatus(""); return; }
             final int g = gen;
             busy = true;
-            waitFor(() -> matches(st), 3500, g, confirmed -> {
+            waitFor(() -> matches(st) || foreign(st), 2500, g, done -> {
                 busy = false;
-                if (confirmed) {
+                if (matches(st)) {
                     store.markGood(st, raw);
                     setStatus("");
                     changed();
-                } else {
+                } else if (foreign(st)) {
                     store.markBad(st, raw);
-                    core.log("no RDS match on " + raw + ", trying next");
-                    tryCandidate(st, cands, i + 1);
+                    core.log(raw + " carries another station (PI " + Integer.toHexString(core.pi) + " " + core.ps.trim() + "), not " + st.label() + ": next");
+                    tryCandidate(st, cands, i + 1, keep);
+                } else {
+                    if (keep[0] == 0) keep[0] = raw;
+                    core.log("no code yet on " + raw + " for " + st.label() + ": trying the next, will come back");
+                    tryCandidate(st, cands, i + 1, keep);
                 }
             });
         });
     }
 
+    /** The air says clearly that this is another station (a code that is not this one's). */
+    private boolean foreign(Store.Station st) {
+        if (core.pi == 0) return false;
+        int own = st.pi != 0 ? st.pi : Seed.piOfName(st.customName);
+        if (own != 0) return core.pi != own;
+        Store.Station o = store.byPi(core.pi);
+        return o != null && o != st;
+    }
+
+    // a code has to stay for a while before it may rename what the user chose
+    private int stablePi = 0;
+    private long stablePiSince = 0;
+
+    private boolean foreignSettled() {
+        return core.pi != 0 && core.pi == stablePi && SystemClock.elapsedRealtime() - stablePiSince > 20000;
+    }
+
     private boolean matches(Store.Station st) {
         if (st.pi != 0 && core.pi == st.pi) return true;
-        return !st.name.isEmpty() && Store.normalize(core.ps).equals(st.name);
+        if (st.pi == 0 && core.pi != 0 && Seed.piOfName(st.customName) == core.pi) return true;
+        String ps = Store.normalize(core.ps);
+        return !ps.isEmpty() && (ps.equals(st.name) || st.knowsName(ps));
     }
 
     /** Switch the current station to its next-best frequency. */
     public void nextFrequencyOfCurrent() {
-        Store.Station st = currentStation();
+        nextFrequencyOf(currentStation());
+    }
+
+    /** The station's next frequency: those worth trying here first, then all of them. */
+    public void nextFrequencyOf(Store.Station st) {
         if (st == null || st.freqs.size() < 2) return;
         List<Store.Freq> r = st.candidates();
-        if (r.size() < 2) return;
+        if (r.size() < 2) r = st.ranked();
+        core.takeAudio();
         Store.Freq here = st.findNear(core.freq);
         int idx = here == null ? -1 : r.indexOf(here);
         final int next = (idx + 1) % r.size();
@@ -306,9 +351,14 @@ public final class Controller implements RadioCore.Listener {
         String id = store.active().get(slot);
         if (id == null) return;
         slotPlayedId = id;
-        Store.Station cur = currentStation();
-        if (cur != null && cur.id.equals(id) && cur.candidates().size() > 1 && !busy) { nextFrequencyOfCurrent(); return; }
-        play(store.stations.get(id));
+        Store.Station want = store.stations.get(id);
+        if (want == null) return;
+        // pressed again while it plays (or while it is still being tuned): its next frequency.
+        // Not "currentStation()": a code breaking in, or a check still running, made that miss.
+        boolean same = id.equals(store.currentStationId) && core.freq > 0 && want.findNear(core.freq) != null;
+        core.log("button " + (slot + 1) + ": " + want.label() + (same ? " (playing: next frequency)" : ""));
+        if (same && want.freqs.size() > 1) { nextFrequencyOf(want); return; }
+        play(want);
     }
 
     // ---- seek that also stops at saved frequencies ----
@@ -546,6 +596,7 @@ public final class Controller implements RadioCore.Listener {
 
     @Override
     public void onRadioChanged() {
+        if (core.pi != stablePi) { stablePi = core.pi; stablePiSince = SystemClock.elapsedRealtime(); }
         measureQuality();
         watchSeek();
         if (!afApplied && core.rdsSeen && core.connected && !scanning) {
@@ -562,8 +613,12 @@ public final class Controller implements RadioCore.Listener {
                 learnPs = core.ps;
                 learnPi = core.pi;
                 core.cancel(learn);
-                // PS must stay the same for 4 s (ignores scrolling / dynamic PS text)
-                core.post(learn, learnPi != 0 ? 1500 : 4000);
+                // PS must stay the same for 4 s (ignores scrolling / dynamic PS text). On a
+                // frequency of the station the user chose, something else must stay 30 s
+                // before it is learned (a transmitter breaking in for a moment is not news).
+                Store.Station chosen = store.currentStationId == null ? null : store.stations.get(store.currentStationId);
+                boolean intruder = chosen != null && chosen.findNear(core.freq) != null && !matches(chosen);
+                core.post(learn, intruder ? 30000 : learnPi != 0 ? 1500 : 4000);
             }
         }
         changed();
@@ -697,10 +752,9 @@ public final class Controller implements RadioCore.Listener {
             Store.Station st = currentStation();
             if (st == null || st.freqs.size() < 2 || !st.hasRds()) return;
             long now = SystemClock.elapsedRealtime();
-            boolean rdsLost = core.rdsLostFor(15000) && now - core.lastFreqChange > 15000;
-            if (rdsLost && now - lastFollow > 120000) {
+            boolean rdsLost = core.rdsLostFor(30000) && now - core.lastFreqChange > 60000;
+            if (rdsLost && now - lastFollow > 300000) {
                 lastFollow = now;
-                if (lastBadCell == null || !lastBadCell.endsWith("@" + core.freq)) store.markBad(st, core.freq);
                 core.log("RDS lost on " + core.freq + ", following station");
                 setStatus("הקליטה נחלשה – עובר לתדר אחר של " + st.label());
                 play(st);

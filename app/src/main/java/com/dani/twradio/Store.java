@@ -283,6 +283,8 @@ public final class Store {
     public boolean overlayAsked = false;
     /** The area chosen by hand ("" = by location). Used where there is no location, or when the user prefers it. */
     public static String manualZone = "";
+    /** The area we were in last: used while there is no fresh location (start of a drive). */
+    public static String lastZone = "";
     public boolean inFront = false;
     /** Lower the radio while navigation speaks (best effort; percent of the normal volume). */
     public boolean duckNav = false;
@@ -561,6 +563,13 @@ public final class Store {
                 RadioCore.get().log("air code on " + raw + " is not " + o.label() + ", but the user said yes here: kept (" + o.disputed.get(yesKey) + ")");
                 continue;
             }
+            if (!o.hasRds() && (!o.builtIn.isEmpty() || !o.customName.isEmpty())) {
+                // a station from the built-in map: its frequency is not taken away by a code
+                // heard on it (another transmitter breaking in); only noted for this area
+                if (area != null) f.otherHere.add(area);
+                RadioCore.get().log("air code on " + raw + " is not " + o.label() + " (map station): frequency kept");
+                continue;
+            }
             if (!o.hasRds()) {
                 o.freqs.remove(f);
                 if (o.freqs.isEmpty()) {
@@ -754,10 +763,11 @@ public final class Store {
     public static String zone() {
         if (manualZone != null && !manualZone.isEmpty()) return manualZone;
         LocationTracker lt = LocationTracker.get();
-        if (!lt.valid()) return "?";
+        if (!lt.valid()) return lastZone != null && !lastZone.isEmpty() ? lastZone : "?";
         Seed.Region r = Seed.regionAt(lt.lat, lt.lon);
-        if (r != null) return r.name;
-        return "g" + (int) Math.floor(lt.lat / 0.3) + ":" + (int) Math.floor(lt.lon / 0.3);
+        String z = r != null ? r.name : "g" + (int) Math.floor(lt.lat / 0.3) + ":" + (int) Math.floor(lt.lon / 0.3);
+        lastZone = z;
+        return z;
     }
 
     /** Already answered (or confirmed by the station's own code) for this frequency in this area. */
@@ -911,6 +921,7 @@ public final class Store {
         root.put("tipsPending", tipsPending);
         root.put("overlayAsked", overlayAsked);
         root.put("manualZone", manualZone);
+        root.put("lastZone", lastZone);
         root.put("rmBuiltIn", new JSONArray(removedBuiltIn));
         root.put("builtInV", builtInVersion);
         root.put("inFront", inFront);
@@ -1089,6 +1100,7 @@ public final class Store {
         tipsPending = root.optBoolean("tipsPending", false);
         overlayAsked = root.optBoolean("overlayAsked", false);
         manualZone = root.optString("manualZone", "");
+        lastZone = root.optString("lastZone", "");
         JSONArray rb = root.optJSONArray("rmBuiltIn");
         if (rb != null) for (int i = 0; i < rb.length(); i++) removedBuiltIn.add(rb.optString(i));
         builtInVersion = root.optInt("builtInV", 0);

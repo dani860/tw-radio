@@ -1191,7 +1191,7 @@ final class BroadcastView extends View {
                 postDelayed(longPress, 550);
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (!dragging && !swiping && !listSwiping && Math.abs(x - downX) > 10) {
+                if (!dragging && !swiping && !listSwiping && Math.abs(x - downX) > 24) {   // a finger in a moving car shakes: up to 24 is still a tap
                     removeCallbacks(longPress);
                     pressing = false;
                     if (downY > SC_TOP && downY < SC_BOT && downX > SC_L && downX < SC_R) dragging = true;
