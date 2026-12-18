@@ -68,6 +68,24 @@ public class MainActivity extends Activity implements Controller.UiListener {
             if (store.stations.isEmpty() && core.connected && !sp.getBoolean("welcomed", false)) {
                 sp.edit().putBoolean("welcomed", true).apply();
                 welcome();
+            } else if (store.returnToApp && !store.overlayAsked && !WakeReturn.canOpenFromBackground(this)) {
+                // without this permission Android does not let the radio come back by itself
+                // when the car starts, and the stock radio stays on the screen
+                store.overlayAsked = true;
+                store.save();
+                new Glass.Builder(this)
+                        .setTitle("שהרדיו הזה יעלה כשמניעים")
+                        .setMessage("כשמניעים את הרכב המערכת פותחת את הרדיו המקורי. כדי שהרדיו הזה יחזור לבד למסך, צריך לאשר לו פעם אחת \"הצגה מעל אפליקציות אחרות\".")
+                        .setPositiveButton("לאשר", (d, w) -> {
+                            try {
+                                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:" + getPackageName())));
+                            } catch (Exception e) {
+                                toastDialog("אפשר לאשר ידנית: הגדרות ← אפליקציות ← רדיו ← הצגה מעל אפליקציות אחרות.");
+                            }
+                        })
+                        .setNegativeButton("לא עכשיו", null)
+                        .show();
             } else if (store.tipsPending && store.wizardDone) {
                 store.tipsPending = false;
                 store.save();

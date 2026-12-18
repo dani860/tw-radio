@@ -279,6 +279,8 @@ public final class Store {
     public boolean wizardDone = false;
     /** The tips are still owed: shown once on a later start. */
     public boolean tipsPending = false;
+    /** We already explained once why "display over other apps" is needed. */
+    public boolean overlayAsked = false;
     /** The area chosen by hand ("" = by location). Used where there is no location, or when the user prefers it. */
     public static String manualZone = "";
     public boolean inFront = false;
@@ -907,6 +909,7 @@ public final class Store {
         root.put("israelOnly", israelOnly);
         root.put("wizardDone", wizardDone);
         root.put("tipsPending", tipsPending);
+        root.put("overlayAsked", overlayAsked);
         root.put("manualZone", manualZone);
         root.put("rmBuiltIn", new JSONArray(removedBuiltIn));
         root.put("builtInV", builtInVersion);
@@ -1084,6 +1087,7 @@ public final class Store {
         israelOnly = root.optBoolean("israelOnly", false);
         wizardDone = root.optBoolean("wizardDone", false);
         tipsPending = root.optBoolean("tipsPending", false);
+        overlayAsked = root.optBoolean("overlayAsked", false);
         manualZone = root.optString("manualZone", "");
         JSONArray rb = root.optJSONArray("rmBuiltIn");
         if (rb != null) for (int i = 0; i < rb.length(); i++) removedBuiltIn.add(rb.optString(i));

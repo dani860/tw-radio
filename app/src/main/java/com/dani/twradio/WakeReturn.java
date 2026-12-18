@@ -68,13 +68,18 @@ final class WakeReturn {
         if (resumed) return;   // moved to another screen of ours
         stoppedAt = SystemClock.elapsedRealtime();
         if (screenOn) {
-            // maybe the user went elsewhere, maybe the car is about to sleep: decided in onSleep
+            // Maybe the user went to another app, maybe the car is being switched off (on these
+            // units the screen can stay on for a while after the key is turned, and the system
+            // shows its own screens first). Only a whole minute in another app, with the screen
+            // on all along, counts as "the user left the radio".
+            final long left = stoppedAt;
             core.post(() -> {
-                if (!resumed && SystemClock.elapsedRealtime() - screenOffAt > 5000) {
+                if (!resumed && stoppedAt == left && screenOffAt < left) {
                     store.inFront = false;
                     store.save();
+                    core.log("wake: the user stayed in another app; no return on the next start");
                 }
-            }, 4000);
+            }, 60000);
         }
     }
 
@@ -89,7 +94,7 @@ final class WakeReturn {
     private void onSleep() {
         screenOffAt = SystemClock.elapsedRealtime();
         // our screen was in front, or left it only moments before the car stopped
-        boolean ours = resumed || screenOffAt - stoppedAt < 5000;
+        boolean ours = resumed || screenOffAt - stoppedAt < 60000;
         if (ours != store.inFront) { store.inFront = ours; store.save(); }
         core.log("sleep: our screen " + (ours ? "was in front" : "was not in front"));
     }
@@ -98,12 +103,16 @@ final class WakeReturn {
     void onWake(String why) {
         if (!store.returnToApp || !store.inFront) return;
         core.log("wake (" + why + "): returning to the radio screen");
-        core.post(this::bringToFront, 2500);
-        core.post(this::bringToFront, 7000);
+        // the stock radio comes up at its own pace: try again a few times, until ours is in front
+        for (long ms : new long[]{1200, 2500, 4000, 6000, 9000, 13000, 18000}) core.post(this::bringToFront, ms);
     }
+
+    private long lastBring;
 
     private void bringToFront() {
         if (resumed) return;
+        if (SystemClock.elapsedRealtime() - lastBring < 900) return;
+        lastBring = SystemClock.elapsedRealtime();
         boolean overlay = true;
         try { overlay = Settings.canDrawOverlays(app); } catch (Throwable ignored) { }
         try {
