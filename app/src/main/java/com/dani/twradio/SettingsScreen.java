@@ -31,6 +31,26 @@ final class SettingsScreen {
     private LinearLayout rail, list;
     private FrameLayout previewBox;
     private View preview;
+    /** A theme picked in "תצוגה": only the preview shows it; the main screen changes when Settings closes. */
+    private String pickedTheme;
+    /** Day / night changed: the main screen is rebuilt when Settings closes, not while it is open. */
+    private boolean rebuildOnClose;
+
+    private String shownTheme() { return pickedTheme != null ? pickedTheme : T.id; }
+
+    /** The preview keeps the exact shape of the app's own area on this screen (e.g. 1280 × 600), only smaller. */
+    private final class ScreenShaped extends FrameLayout {
+        ScreenShaped() { super(a); }
+        @Override protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws);
+            View screen = a.findViewById(android.R.id.content);
+            float ratio = screen != null && screen.getWidth() > 0 ? screen.getHeight() / (float) screen.getWidth() : 600f / 1280f;
+            int maxW = dp(720);
+            if (w > maxW) w = maxW;
+            int h = Math.round(w * ratio);
+            super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+        }
+    }
 
     private void previewActive(boolean on) {
         if (preview instanceof BroadcastView) ((BroadcastView) preview).setActive(on);
@@ -109,6 +129,8 @@ final class SettingsScreen {
         dlg.setContentView(root);
         dlg.setOnDismissListener(d -> {
             previewActive(false);
+            if (pickedTheme != null && !pickedTheme.equals(store.theme)) { a.switchTheme(pickedTheme); pickedTheme = null; rebuildOnClose = false; }
+            else if (rebuildOnClose) { rebuildOnClose = false; a.rebuild(); }
             a.render();
         });
         dlg.show();
@@ -168,10 +190,10 @@ final class SettingsScreen {
 
     // ---------------------------------------------------------------- tabs
     private void look() {
-        boolean broadcast = Theme.BROADCAST.equals(T.id);
+        boolean broadcast = Theme.BROADCAST.equals(shownTheme());
         {
-            // a live copy of the main screen, so each change shows at once
-            previewBox = new FrameLayout(a);
+            // a live copy of the main screen, so each change shows at once, in the screen's own proportions
+            previewBox = new ScreenShaped();
             previewBox.setBackground(Glass.panel(a, 18));
             previewBox.setPadding(dp(2), dp(2), dp(2), dp(2));
             if (broadcast) {
@@ -179,24 +201,25 @@ final class SettingsScreen {
                 bv.setPreview(true);
                 preview = bv;
             } else {
-                ClassicView cv = new ClassicView(a, ctl, T.id, Theme.isNight(store));
+                ClassicView cv = new ClassicView(a, ctl, shownTheme(), Theme.isNight(store));
                 cv.setPreview(true);
                 preview = cv;
             }
             previewBox.addView(preview, new FrameLayout.LayoutParams(-1, -1));
             previewBox.setClipToOutline(true);
-            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, dp(250));
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
+            pl.gravity = Gravity.CENTER_HORIZONTAL;
             pl.bottomMargin = dp(14);
             list.addView(previewBox, pl);
             previewRender();
             previewActive(true);
         }
         header("ערכת נושא");
-        list.addView(ThemePicker.grid(a, ctl, T.id, 4, t -> {
-            if (t.id.equals(T.id)) return;
-            dlg.dismiss();
-            a.switchTheme(t.id);
-            a.showSettings();
+        list.addView(ThemePicker.grid(a, ctl, shownTheme(), 4, t -> {
+            if (t.id.equals(shownTheme())) return;
+            // only the preview changes now; the screen behind follows when Settings closes
+            pickedTheme = t.id;
+            fill();
         }), new LinearLayout.LayoutParams(-1, -2));
         divider();
         int dnNow = 0;
@@ -204,9 +227,8 @@ final class SettingsScreen {
         choice("יום / לילה", "\"כמו המסך\" עוקב אחרי מצב הלילה של המערכת", Theme.DAY_NIGHT_NAMES, dnNow, v -> {
             store.dayNight = Theme.DAY_NIGHT_ORDER[v];
             store.save();
-            dlg.dismiss();
-            a.rebuild();
-            a.showSettings();
+            rebuildOnClose = true;
+            fill();
         });
         if (broadcast) {
             swatches("צבע הדגשה", "המחוג, הכפתור שמתנגן, הלשונית הפעילה",

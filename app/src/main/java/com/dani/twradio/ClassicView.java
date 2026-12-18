@@ -303,8 +303,10 @@ final class ClassicView extends View {
         private static boolean night(Pal p) { return Color.luminance(p.bg0) < 0.3f; }
     }
 
-    /** Extra design width on a screen wider than 16:9 (Retro only, see onDraw). */
+    /** Extra design width on a screen wider than 16:9: every theme spreads over it (see onDraw). */
     private float wideX;
+    /** The same extra width, and half of it, for the draw methods: right-hand parts move by E, centred ones by H2. */
+    private float E, H2;
 
     // =================================================================== frame
     @Override protected void onDraw(Canvas c) {
@@ -316,7 +318,8 @@ final class ClassicView extends View {
         // Retro spreads over a wider screen instead of shrinking into its middle: the design
         // gets the extra width (wideX) and places its parts by it
         wideX = 0;
-        if (Theme.RETRO.equals(id) && w / s > DW + 1) { wideX = w / s - DW; ox = 0; }
+        if (w / s > DW + 1) { wideX = w / s - DW; ox = 0; }
+        E = wideX; H2 = wideX / 2;
         // the background fills the whole view
         drawBackdrop(c, w, h, ox, oy, s);
         c.save();
@@ -1014,7 +1017,7 @@ final class ClassicView extends View {
             if (warn) line(cv, b.left, b.top, b.right, b.bottom, 14, 0xFFFFAA3C, 1.5f);
         });
         x = statusChips(c, x, 34, 36, n);
-        float right = 1248, left = Math.max(x + 24, 600);
+        float right = 1248 + E, left = Math.max(x + 24, 600);
         // the lists sit on one panel
         box(c, left, 24, right, 80, 16, P.chip);
         lists(c, left + 6, right - 6, 30, 44, 18, 22, heebo7, heebo5, P.chipOnInk, P.dim,
@@ -1022,7 +1025,7 @@ final class ClassicView extends View {
                 (cv, b, on) -> { });
 
         // middle: seek / step on both sides, the name, the frequency, the text
-        sides(c, 32, 1136, 145, 112, 104, 14, (cv, b, kind, label) -> {
+        sides(c, 32, 1136 + E, 145, 112, 104, 14, (cv, b, kind, label) -> {
             if (P.keyShadow != 0) glow(cv, b.left, b.top + 2, b.right, b.bottom + 2, 22, P.keyShadow, 6);
             box(cv, b.left, b.top, b.right, b.bottom, 22, P.chip);
             icon(cv, kind, b.centerX(), b.centerY() - 10, kind == SEEK_L || kind == SEEK_R ? 36 : 30, P.ink, 2.2f);
@@ -1030,20 +1033,20 @@ final class ClassicView extends View {
         });
         float nameSize = fitSize(n.name, n.noConn ? 64 : 104, heebo8, 900);
         int nameInk = n.noConn ? 0xFFFFAA3C : (n.guess ? P.dim : P.ink);
-        text(c, n.name, 640, 244, nameSize, heebo8, nameInk, Paint.Align.CENTER);
-        add(640 - 450, 140, 640 + 450, 260, this::nameTap, a::showFrequencies);
+        text(c, n.name, 640 + H2, 244, nameSize, heebo8, nameInk, Paint.Align.CENTER);
+        add(640 + H2 - 450, 140, 640 + H2 + 450, 260, this::nameTap, a::showFrequencies);
         float fw = measure(n.freq, 48, heebo3);
         float uw = measure(n.unit, 20, heebo4);
-        float fx = 640 - (fw + 10 + uw) / 2;
+        float fx = 640 + H2 - (fw + 10 + uw) / 2;
         text(c, n.freq, fx, 308, 48, heebo3, P.acc, Paint.Align.LEFT);
         text(c, n.unit, fx + fw + 10, 308, 20, heebo4, P.dim, Paint.Align.LEFT);
         add(fx - 10, 262, fx + fw + uw + 20, 318, a::askFrequency, null);
-        if (n.pill != null) pill(c, 640, 350, n, 19, heebo5, alpha(P.chip, 1f), alpha(P.acc, 0.6f), P.ink, 14, Paint.Align.CENTER);
-        else textFit(c, n.sub, 640, 352, 21, heebo4, P.dim, Paint.Align.CENTER, 860);
+        if (n.pill != null) pill(c, 640 + H2, 350, n, 19, heebo5, alpha(P.chip, 1f), alpha(P.acc, 0.6f), P.ink, 14, Paint.Align.CENTER);
+        else textFit(c, n.sub, 640 + H2, 352, 21, heebo4, P.dim, Paint.Align.CENTER, 860);
 
-        ruler(c, new RectF(240, 430, 1040, 488), 34, P.tick, P.minor, P.dim, heebo4, 15, P.acc, 0, P.acc);
+        ruler(c, new RectF(240, 430, 1040 + E, 488), 34, P.tick, P.minor, P.dim, heebo4, 15, P.acc, 0, P.acc);
 
-        strip(c, new RectF(32, 504, 1248, 636), 5, 1, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        strip(c, new RectF(32, 504, 1248 + E, 636), 5 + (int) (E / 240), 1, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             if (st == null) { dashed(cv, b.left, b.top, b.right, b.bottom, 18, alpha(P.dim, 0.45f), 1.5f); text(cv, "+", b.centerX(), b.centerY() + 14, 40, heebo3, alpha(P.dim, 0.7f), Paint.Align.CENTER); return; }
             if (P.keyShadow != 0) glow(cv, b.left, b.top + 2, b.right, b.bottom + 2, 18, P.keyShadow, 8);
             box(cv, b.left, b.top, b.right, b.bottom, 18, on ? P.keyOn : P.key);
@@ -1056,7 +1059,7 @@ final class ClassicView extends View {
             text(cv, freq, gx, b.centerY() + 36, 18, heebo4, on ? P.acc : P.dim, Paint.Align.RIGHT);
             bars(cv, gx - tw - 10, b.centerY() + 36, level, on ? P.acc : P.dim, P.barOff, 14);
         });
-        posbar(c, 490, 664, 300, P.track, P.acc);
+        posbar(c, 490 + H2, 664, 300, P.track, P.acc);
     }
 
     // =================================================================== A · בסיס
@@ -1102,7 +1105,7 @@ final class ClassicView extends View {
             surface(cv, b, 16, P.chipOn, P.key, true);
             if (warn) line(cv, b.left, b.top, b.right, b.bottom, 16, 0xFFFFAA3C, 1.5f);
         });
-        float left = 600, right = 1248;
+        float left = 600 + E, right = 1248 + E;
         RectF seg = new RectF(left, 24, right, 80);
         box(c, seg.left, seg.top, seg.right, seg.bottom, 16, P.key);
         line(c, seg.left, seg.top, seg.right, seg.bottom, 16, P.chipLine, 1.5f);
@@ -1113,10 +1116,10 @@ final class ClassicView extends View {
         // the station: name on the right, frequency on the left
         int nameInk = n.noConn ? 0xFFFFAA3C : (n.guess ? P.dim : P.ink);
         float nameSize = fitSize(n.name, n.noConn ? 64 : 112, rubik6, 760);
-        text(c, n.name, 1232, 252, nameSize, rubik6, nameInk, Paint.Align.RIGHT);
-        add(472, 140, 1232, 262, this::nameTap, a::showFrequencies);
-        if (n.pill != null) pill(c, 1232, 300, n, 19, rubik6, P.chipOn, alpha(P.acc, 0.7f), P.ink, 14, Paint.Align.RIGHT);
-        else textFit(c, n.sub, 1232, 308, 22, rubik4, P.dim, Paint.Align.RIGHT, 760);
+        text(c, n.name, 1232 + E, 252, nameSize, rubik6, nameInk, Paint.Align.RIGHT);
+        add(472 + E, 140, 1232 + E, 262, this::nameTap, a::showFrequencies);
+        if (n.pill != null) pill(c, 1232 + E, 300, n, 19, rubik6, P.chipOn, alpha(P.acc, 0.7f), P.ink, 14, Paint.Align.RIGHT);
+        else textFit(c, n.sub, 1232 + E, 308, 22, rubik4, P.dim, Paint.Align.RIGHT, 760);
 
         float fw = measure(n.freq, 64, rubik4);
         text(c, n.freq, 48, 250, 64, rubik4, P.ink, Paint.Align.LEFT);
@@ -1146,14 +1149,14 @@ final class ClassicView extends View {
         float cy = 382;
         roundKey(c, 86, cy, 76, SEEK_L);
         roundKey(c, 168, cy, 64, STEP_L);
-        roundKey(c, 1112, cy, 64, STEP_R);
-        roundKey(c, 1194, cy, 76, SEEK_R);
+        roundKey(c, 1112 + E, cy, 64, STEP_R);
+        roundKey(c, 1194 + E, cy, 76, SEEK_R);
         seekStepHits(new RectF(48, cy - 38, 124, cy + 38), new RectF(136, cy - 32, 200, cy + 32),
-                new RectF(1156, cy - 38, 1232, cy + 38), new RectF(1080, cy - 32, 1144, cy + 32));
-        ruler(c, new RectF(224, 348, 1056, 418), 40, alpha(P.dim, 0.55f), P.minor, P.dim, rubik4, 14, P.acc, 0, alpha(P.dim, 0.6f));
+                new RectF(1156 + E, cy - 38, 1232 + E, cy + 38), new RectF(1080 + E, cy - 32, 1144 + E, cy + 32));
+        ruler(c, new RectF(224, 348, 1056 + E, 418), 40, alpha(P.dim, 0.55f), P.minor, P.dim, rubik4, 14, P.acc, 0, alpha(P.dim, 0.6f));
 
         // the buttons: 4 × 2, a page at a time
-        strip(c, new RectF(48, 448, 1232, 684), 4, 2, 16, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        strip(c, new RectF(48, 448, 1232 + E, 684), 4 + (int) (E / 300), 2, 16, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             float rad = 22;
             if (st == null) {
                 box(cv, b.left, b.top, b.right, b.bottom, rad, alpha(P.key, 0.4f));
@@ -1179,7 +1182,7 @@ final class ClassicView extends View {
             bars(cv, b.left + 18 + 4 * 4 + 3 * 3, b.top + 30, level, on ? 0xFFFFFFFF : P.acc, on ? 0x59FFFFFF : P.lampOff, 14);
             badge(cv, b.left + 54, b.top + 14, more, on ? 0x33FFFFFF : P.badge, on ? 0xFFFFFFFF : P.badgeInk, rubik6);
         });
-        posbar(c, 540, 702, 200, P.chipLine, P.acc);
+        posbar(c, 540 + H2, 702, 200, P.chipLine, P.acc);
     }
 
     /** "סטריאו" and "AF" as two chips; returns the right edge. */
@@ -1226,10 +1229,10 @@ final class ClassicView extends View {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1);
         p.setColor(P.grid);
-        for (int gx = -560; gx < 1900; gx += 160) c.drawLine(640, 330, gx, 720, p);
-        c.drawLine(0, 470, 1280, 470, p);
-        c.drawLine(0, 540, 1280, 540, p);
-        c.drawLine(0, 640, 1280, 640, p);
+        for (int gx = -560; gx < 1900 + (int) E; gx += 160) c.drawLine(640 + H2, 330, gx, 720, p);
+        c.drawLine(0, 470, 1280 + E, 470, p);
+        c.drawLine(0, 540, 1280 + E, 540, p);
+        c.drawLine(0, 640, 1280 + E, 640, p);
         p.setStyle(Paint.Style.FILL);
 
         float x = tools(c, 32, 27, 46, 16, heebo4, P.ink, P.acc, 18, (cv, b, warn) -> {
@@ -1242,7 +1245,7 @@ final class ClassicView extends View {
         sx += text(c, "·", sx, 56, 14, heebo7, P.dim, Paint.Align.LEFT) + 8;
         float afw = text(c, "AF", sx, 56, 14, heebo7, n.af ? P.ink : P.off, Paint.Align.LEFT);
         add(sx - 8, 24, sx + afw + 8, 76, () -> ctl.setAfWanted(!core.afOn()), null);
-        lists(c, Math.max(sx + afw + 30, 600), 1248, 27, 46, 18, 22, heebo7, heebo4, P.ink, P.dim,
+        lists(c, Math.max(sx + afw + 30, 600 + E), 1248 + E, 27, 46, 18, 22, heebo7, heebo4, P.ink, P.dim,
                 (cv, b, on) -> {
                     if (on) box(cv, b.left, b.top, b.right, b.bottom, b.height() / 2, P.chip);
                     line(cv, b.left, b.top, b.right, b.bottom, b.height() / 2, on ? P.acc : P.chipLine, 1.5f);
@@ -1251,7 +1254,7 @@ final class ClassicView extends View {
 
         // sides: tall capsules, seek in cyan, step in pink
         RectF sl = new RectF(32, 136, 124, 252), tl = new RectF(32, 266, 124, 350);
-        RectF sr = new RectF(1156, 136, 1248, 252), tr = new RectF(1156, 266, 1248, 350);
+        RectF sr = new RectF(1156 + E, 136, 1248 + E, 252), tr = new RectF(1156 + E, 266, 1248 + E, 350);
         for (RectF b : new RectF[]{sl, tl, sr, tr}) {
             boolean seek = b == sl || b == sr;
             box(c, b.left, b.top, b.right, b.bottom, 46, P.chip);
@@ -1269,24 +1272,24 @@ final class ClassicView extends View {
         tp.setTextSize(17);
         tp.setColor(P.pink);
         tp.setTextAlign(Paint.Align.CENTER);
-        c.drawText("משדרים עכשיו", 640, 146, tp);
+        c.drawText("משדרים עכשיו", 640 + H2, 146, tp);
         tp.setLetterSpacing(0);
         float nameSize = fitSize(n.name, n.noConn ? 68 : 116, heebo9, 940);
         if (night && !n.noConn) tp.setShadowLayer(30, 0, 0, alpha(P.acc, 0.45f));
-        text(c, n.name, 640, 252, nameSize, heebo9, n.noConn ? 0xFFFFAA3C : (n.guess ? P.dim : P.ink), Paint.Align.CENTER);
+        text(c, n.name, 640 + H2, 252, nameSize, heebo9, n.noConn ? 0xFFFFAA3C : (n.guess ? P.dim : P.ink), Paint.Align.CENTER);
         tp.clearShadowLayer();
-        add(640 - 470, 150, 640 + 470, 266, this::nameTap, a::showFrequencies);
+        add(640 + H2 - 470, 150, 640 + H2 + 470, 266, this::nameTap, a::showFrequencies);
         float fw = measure(n.freq, 50, heebo2), uw = measure(n.unit, 18, heebo4);
-        float fx = 640 - (fw + 10 + uw) / 2;
+        float fx = 640 + H2 - (fw + 10 + uw) / 2;
         text(c, n.freq, fx, 318, 50, heebo2, P.acc, Paint.Align.LEFT);
         text(c, n.unit, fx + fw + 10, 318, 18, heebo4, P.dim, Paint.Align.LEFT);
         add(fx - 10, 272, fx + fw + uw + 20, 328, a::askFrequency, null);
-        if (n.pill != null) pill(c, 640, 356, n, 18, heebo7, P.chip, P.acc, P.ink, 23, Paint.Align.CENTER);
-        else textFit(c, n.sub, 640, 360, 20, heebo4, P.dim, Paint.Align.CENTER, 860);
+        if (n.pill != null) pill(c, 640 + H2, 356, n, 18, heebo7, P.chip, P.acc, P.ink, 23, Paint.Align.CENTER);
+        else textFit(c, n.sub, 640 + H2, 360, 20, heebo4, P.dim, Paint.Align.CENTER, 860);
 
-        ruler(c, new RectF(240, 432, 1040, 488), 34, P.acc, P.minor, P.dim, heebo4, 15, P.pink, night ? P.pink : 0, P.pink);
+        ruler(c, new RectF(240, 432, 1040 + E, 488), 34, P.acc, P.minor, P.dim, heebo4, 15, P.pink, night ? P.pink : 0, P.pink);
 
-        strip(c, new RectF(32, 504, 1248, 636), 5, 1, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        strip(c, new RectF(32, 504, 1248 + E, 636), 5 + (int) (E / 240), 1, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             if (st == null) { dashed(cv, b.left, b.top, b.right, b.bottom, 22, P.chipLine, 1.5f); text(cv, "+", b.centerX(), b.centerY() + 14, 40, heebo2, P.dim, Paint.Align.CENTER); return; }
             int c1 = st.colorValue() | 0xFF000000;
             int c2 = Theme.shade(FxViews.partner(c1, 20), 0.42f);
@@ -1303,7 +1306,7 @@ final class ClassicView extends View {
             textFit(cv, st.label(), b.right - 18, b.bottom - 42, 27, heebo9, 0xFFFFFFFF, Paint.Align.RIGHT, b.width() - 36);
             text(cv, freq, b.right - 18, b.bottom - 16, 17, heebo4, 0xE6FFFFFF, Paint.Align.RIGHT);
         });
-        posbar(c, 490, 664, 300, P.track, P.pink);
+        posbar(c, 490 + H2, 664, 300, P.track, P.pink);
     }
 
     // =================================================================== B · רטרו
@@ -1334,12 +1337,12 @@ final class ClassicView extends View {
 
     /** The name and its text at the top right, as in themes B. */
     private void header(Canvas c, Now n, float nameSize, Typeface nf, int ink, int dim, Typeface bf, float leftLimit) {
-        float max = 1248 - leftLimit;
+        float max = 1248 + E - leftLimit;
         float ns = fitSize(n.name, nameSize, nf, max);
-        text(c, n.name, 1248, 64, ns, nf, n.noConn ? 0xFFFFAA3C : (n.guess ? dim : ink), Paint.Align.RIGHT);
-        add(Math.max(leftLimit, 1248 - measure(n.name, ns, nf)) - 8, 18, 1252, 74, this::nameTap, a::showFrequencies);
-        if (n.pill != null) pill(c, 1248, 88, n, 15, bf, alpha(ink, 0.08f), alpha(ink, 0.45f), ink, 10, Paint.Align.RIGHT);
-        else textFit(c, n.sub, 1248, 92, 19, bf, dim, Paint.Align.RIGHT, max);
+        text(c, n.name, 1248 + E, 64, ns, nf, n.noConn ? 0xFFFFAA3C : (n.guess ? dim : ink), Paint.Align.RIGHT);
+        add(Math.max(leftLimit, 1248 + E - measure(n.name, ns, nf)) - 8, 18, 1252 + E, 74, this::nameTap, a::showFrequencies);
+        if (n.pill != null) pill(c, 1248 + E, 88, n, 15, bf, alpha(ink, 0.08f), alpha(ink, 0.45f), ink, 10, Paint.Align.RIGHT);
+        else textFit(c, n.sub, 1248 + E, 92, 19, bf, dim, Paint.Align.RIGHT, max);
     }
 
     /**
@@ -1611,13 +1614,13 @@ final class ClassicView extends View {
         float aw = text(c, "AF", ax + 30, 49, 13, heebo7, n.af ? CREAM : alpha(CREAM, 0.45f), Paint.Align.LEFT);
         tp.setLetterSpacing(0);
         add(ax - 6, 14, ax + 30 + aw + 8, 72, () -> ctl.setAfWanted(!core.afOn()), null);
-        lists(c, ax + 30 + aw + 30, 1244, 18, 50, 17, 20, heebo7, heebo5, 0xFFFFD9A8, alpha(CREAM, 0.8f),
+        lists(c, ax + 30 + aw + 30, 1244 + E, 18, 50, 17, 20, heebo7, heebo5, 0xFFFFD9A8, alpha(CREAM, 0.8f),
                 (cv, b, on) -> nine(cv, art(on ? "tubes/pill_on" : "tubes/pill"), 77, b.left, b.top, b.right, b.bottom, 25, true, artPaint(1f, 1f)),
                 (cv, b, on) -> nine(cv, art("tubes/pill"), 77, b.left, b.top, b.right, b.bottom, 25, true, artPaint(0.8f, 1f)));
 
         // the name plate with its screws
-        nine(c, art("tubes/plate"), 60, 36, 82, 1244, 194, 27, true, artPaint(1f, 1f));
-        float nameLeft = 420, nameR = 1180;
+        nine(c, art("tubes/plate"), 60, 36, 82, 1244 + E, 194, 27, true, artPaint(1f, 1f));
+        float nameLeft = 420 + E, nameR = 1180 + E;
         float ns = fitSize(n.name, 40, heebo7, nameR - nameLeft);
         tp.setShadowLayer(3, 0, 2, 0xCC000000);
         text(c, n.name, nameR, n.sub.isEmpty() ? 152 : 140, ns, heebo7, n.noConn ? 0xFFFFAA3C : (n.guess ? alpha(CREAM, 0.75f) : CREAM), Paint.Align.RIGHT);
@@ -1636,14 +1639,14 @@ final class ClassicView extends View {
         }
 
         // seek: the black knobs; step: the small metal buttons under them
-        RectF kl = new RectF(30, 226, 158, 350), kr = new RectF(1122, 226, 1250, 350);
+        RectF kl = new RectF(30, 226, 158, 350), kr = new RectF(1122 + E, 226, 1250 + E, 350);
         for (RectF kb : new RectF[]{kl, kr}) {
             boolean down = pressedOn(kb);
             blob(c, kb.centerX(), kb.bottom - 4, 62, 14, 0x99000000);
             float d = down ? 3 : 0;
             pic(c, art(kb == kl ? "tubes/knob_l" : "tubes/knob_r"), kb.left + d, kb.top + d, kb.right - d, kb.bottom - d, artPaint(down ? 0.85f : 1f, 1f));
         }
-        RectF sl = new RectF(62, 362, 126, 425), srr = new RectF(1154, 362, 1218, 425);
+        RectF sl = new RectF(62, 362, 126, 425), srr = new RectF(1154 + E, 362, 1218 + E, 425);
         for (RectF sb : new RectF[]{sl, srr}) {
             boolean down = pressedOn(sb);
             blob(c, sb.centerX(), sb.bottom, 30, 8, 0x99000000);
@@ -1698,7 +1701,7 @@ final class ClassicView extends View {
         String dg = fq.replace(".", "");
         while (dg.length() < 4) dg = " " + dg;
         if (dg.length() > 4) dg = dg.substring(dg.length() - 4);
-        float tw = 104, th = 222, tx0 = 572, ty = 206;
+        float tw = 104, th = 222, tx0 = 572 + H2, ty = 206;
         for (int i = 0; i < 4; i++) {
             float tx = tx0 + i * 112;
             blob(c, tx + tw / 2, ty + th - 4, 46, 10, 0xAA000000);
@@ -1727,8 +1730,8 @@ final class ClassicView extends View {
         add(tx0 - 10, ty, tx0 + 4 * 112 + 60, ty + th, a::askFrequency, null);
 
         // the scale in the dark glass strip, with a glowing needle in the middle
-        nine(c, art("tubes/strip"), 50, 36, 452, 1244, 526, 24, true, artPaint(1f, 1f));
-        float il = 76, ir = 1204, mid = 640, Y0 = 466;
+        nine(c, art("tubes/strip"), 50, 36, 452, 1244 + E, 526, 24, true, artPaint(1f, 1f));
+        float il = 76, ir = 1204 + E, mid = 640 + H2, Y0 = 466;
         boolean am = core.isAm();
         ppr = am ? 0.6f : 0.46f;
         int center = dragPreview > 0 ? dragPreview : (shownFreq > 0 ? shownFreq : (am ? 1053 : 9750));
@@ -1759,7 +1762,7 @@ final class ClassicView extends View {
         p.clearShadowLayer();
 
         // the glass keys (lit = amber, dark writing)
-        strip(c, new RectF(36, 542, 1244, 652), 5, 1, 14, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        strip(c, new RectF(36, 542, 1244 + E, 652), 5 + (int) (E / 240), 1, 14, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             if (st == null) {
                 nine(cv, art("tubes/key"), 70, b.left, b.top, b.right, b.bottom, 41, true, artPaint(0.7f, 0.6f));
                 text(cv, "+", b.centerX(), b.centerY() + 12, 34, heebo3, alpha(CREAM, 0.6f), Paint.Align.CENTER);
@@ -1779,7 +1782,7 @@ final class ClassicView extends View {
             if (more > 0) text(cv, mr, gx + 31, b.top + 90, 17, heebo7, on ? 0xFF7A3A08 : AMB, Paint.Align.LEFT);
             text(cv, freq, gx + 31 + mw, b.top + 90, 17, heebo4, alpha(ink, 0.85f), Paint.Align.LEFT);
         });
-        posbar(c, 540, 674, 200, 0x33FFB15A, AMB);
+        posbar(c, 540 + H2, 674, 200, 0x33FFB15A, AMB);
     }
 
     /** The first drawn tubes, used only if the pictures are missing. */
@@ -1917,7 +1920,7 @@ final class ClassicView extends View {
     private void drawLcd(Canvas c, Now n) {
         // rubber keys on the sides: seek tall, step short
         RectF sl = new RectF(32, 22, 124, 232), tl = new RectF(32, 246, 124, 398);
-        RectF sr = new RectF(1156, 22, 1248, 232), tr = new RectF(1156, 246, 1248, 398);
+        RectF sr = new RectF(1156 + E, 22, 1248 + E, 232), tr = new RectF(1156 + E, 246, 1248 + E, 398);
         for (RectF b : new RectF[]{sl, tl, sr, tr}) {
             box(c, b.left, b.top + 4, b.right, b.bottom + 4, 16, P.keyShadow);
             boxV(c, b.left, b.top, b.right, b.bottom, 16, P.knob0, P.knob1);
@@ -1931,8 +1934,8 @@ final class ClassicView extends View {
         seekStepHits(sl, tl, sr, tr);
 
         // the LCD
-        box(c, 144, 22, 1136, 398, 18, P.frame);
-        boxV(c, 158, 36, 1122, 384, 8, P.lcd0, P.lcd1);
+        box(c, 144, 22, 1136 + E, 398, 18, P.frame);
+        boxV(c, 158, 36, 1122 + E, 384, 8, P.lcd0, P.lcd1);
         int ink = P.lcdInk;
         String band = n.am ? "AM" : "FM" + (core.band + 1);
         float fx = 186;
@@ -1942,26 +1945,26 @@ final class ClassicView extends View {
         fx += text(c, "AF", fx, 70, 21, mono, alpha(ink, n.af ? 1f : 0.3f), Paint.Align.LEFT) + 18;
         add(afx - 8, 44, afx + 34, 82, () -> ctl.setAfWanted(!core.afOn()), null);
         text(c, "LOC", fx, 70, 21, mono, alpha(ink, n.loc ? 1f : 0.3f), Paint.Align.LEFT);
-        if (n.counter != null && n.counter[1] > 1) text(c, "עוד " + (n.counter[1] - 1) + " תדרים", 1094, 70, 21, heebo5, ink, Paint.Align.RIGHT);
+        if (n.counter != null && n.counter[1] > 1) text(c, "עוד " + (n.counter[1] - 1) + " תדרים", 1094 + E, 70, 21, heebo5, ink, Paint.Align.RIGHT);
         // big digits with their unlit segments behind
         String ghost = n.am ? "8888" : "188.8";
         String shown = n.freq;
         while (shown.length() < ghost.length()) shown = " " + shown;
-        float digitsRight = 600;
+        float digitsRight = 600 + H2;
         tp.setTypeface(mono);
         tp.setTextSize(150);
         text(c, ghost, digitsRight, 300, 150, mono, alpha(ink, 0.10f), Paint.Align.RIGHT);
         text(c, shown, digitsRight, 300, 150, mono, ink, Paint.Align.RIGHT);
         text(c, n.unit, digitsRight + 8, 300, 22, mono, ink, Paint.Align.LEFT);
-        add(180, 160, 640, 310, a::askFrequency, null);
+        add(180 + H2, 160, 640 + H2, 310, a::askFrequency, null);
         // name and text on the right
         float nameSize = fitSize(n.name, 58, heebo8, 430);
-        text(c, n.name, 1094, 258, nameSize, heebo8, n.noConn ? 0xFF8A3A0A : ink, Paint.Align.RIGHT);
-        add(660, 200, 1100, 270, this::nameTap, a::showFrequencies);
-        if (n.pill != null) pill(c, 1094, 298, n, 18, heebo7, alpha(ink, 0.08f), ink, ink, 6, Paint.Align.RIGHT);
-        else textFit(c, n.sub, 1094, 296, 21, heebo5, ink, Paint.Align.RIGHT, 430);
+        text(c, n.name, 1094 + E, 258, nameSize, heebo8, n.noConn ? 0xFF8A3A0A : ink, Paint.Align.RIGHT);
+        add(660 + E, 200, 1100 + E, 270, this::nameTap, a::showFrequencies);
+        if (n.pill != null) pill(c, 1094 + E, 298, n, 18, heebo7, alpha(ink, 0.08f), ink, ink, 6, Paint.Align.RIGHT);
+        else textFit(c, n.sub, 1094 + E, 296, 21, heebo5, ink, Paint.Align.RIGHT, 430);
         // segment bar across the band; tap or drag tunes, like a scale
-        lcdBar(c, new RectF(200, 336, 1080, 362), ink);
+        lcdBar(c, new RectF(200, 336, 1080 + E, 362), ink);
 
         // lists on the right, the tools on the left
         float tx = tools(c, 32, 412, 46, 17, heebo4, P.dim, P.dim, 16, (cv, b, warn) -> {
@@ -1969,11 +1972,11 @@ final class ClassicView extends View {
             box(cv, b.left, b.top, b.right, b.bottom, 23, P.tray);
             if (warn) line(cv, b.left, b.top, b.right, b.bottom, 23, 0xFFFFAA3C, 1.5f);
         });
-        lists(c, tx + 30, 1248, 412, 46, 18, 18, heebo7, heebo4, P.lcdInk, P.dim,
+        lists(c, tx + 30, 1248 + E, 412, 46, 18, 18, heebo7, heebo4, P.lcdInk, P.dim,
                 (cv, b, on) -> box(cv, b.left, b.top, b.right, b.bottom, 23, on ? P.chipOn : P.chip),
                 (cv, b, on) -> box(cv, b.left, b.top, b.right, b.bottom, 23, P.chip));
 
-        strip(c, new RectF(32, 472, 1248, 604), 5, 1, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        strip(c, new RectF(32, 472, 1248 + E, 604), 5 + (int) (E / 240), 1, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             if (st == null) { dashed(cv, b.left, b.top, b.right, b.bottom, 14, alpha(P.dim, 0.5f), 1.5f); text(cv, "+", b.centerX(), b.centerY() + 12, 34, mono, P.dim, Paint.Align.CENTER); return; }
             if (on) {
                 boxV(cv, b.left, b.top, b.right, b.bottom, 14, P.lcd0, P.lcd1);
@@ -1988,7 +1991,7 @@ final class ClassicView extends View {
             textFit(cv, st.label(), b.centerX(), b.centerY() + 16, 25, heebo7, ki, Paint.Align.CENTER, b.width() - 20);
             text(cv, freq, b.centerX(), b.bottom - 18, 18, mono, alpha(ki, 0.85f), Paint.Align.CENTER);
         });
-        posbar(c, 490, 638, 300, P.track, P.thumb);
+        posbar(c, 490 + H2, 638, 300, P.track, P.thumb);
     }
 
     /** LCD segments from the bottom of the band to the top, lit up to the playing frequency. */
@@ -2028,12 +2031,12 @@ final class ClassicView extends View {
             nine(cv, art("transistor/chrome"), 80, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 26, true, artPaint(dk * (down ? 0.85f : 1f), 1f));
             if (warn) line(cv, b.left + 4, b.top + 4, b.right - 4, b.bottom - 4, 22, 0xFFFFAA3C, 2);
         });
-        lists(c, tx + 14, 810, 18, 56, 18, 22, rubik6, rubik4, RED, INK,
+        lists(c, tx + 14, 810 + E, 18, 56, 18, 22, rubik6, rubik4, RED, INK,
                 (cv, b, on) -> nine(cv, art(on ? "transistor/chrome_on" : "transistor/pill"), 80, b.left, b.top, b.right, b.bottom, 26, true, artPaint(on ? 1f : dk, 1f)),
                 (cv, b, on) -> pic(cv, art("transistor/knob_cream"), b.centerX() - 28, b.centerY() - 28, b.centerX() + 28, b.centerY() + 28, artPaint(dk, 1f)));
 
         // the station tiles, 4 × 2
-        strip(c, new RectF(26, 92, 810, 656), 4, 2, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        strip(c, new RectF(26, 92, 810 + E, 656), 4 + (int) (E / 200), 2, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             if (st == null) {
                 nine(cv, art("transistor/tile_empty"), 90, b.left, b.top, b.right, b.bottom, 34, true, artPaint(night ? 0.8f : 1f, 1f));
                 text(cv, "+", b.centerX(), b.centerY() + 16, 46, rubik4, 0xFFEFE4D2, Paint.Align.CENTER);
@@ -2058,10 +2061,10 @@ final class ClassicView extends View {
             float fw = text(cv, freq, b.right - 34, b.bottom - 50 + dy, 21, rubik4, ink, Paint.Align.RIGHT);
             bars(cv, b.right - 34 - fw - 8, b.bottom - 52 + dy, level, alpha(ink, 0.9f), alpha(ink, 0.25f), 18);
         });
-        posbar(c, 318, 684, 200, night ? 0x1FFFFFFF : 0x242A1C16, RED);
+        posbar(c, 318 + H2, 684, 200, night ? 0x1FFFFFFF : 0x242A1C16, RED);
 
         // the red speaker panel
-        float px = 830, py = 14, pw = 426, ph = 692;
+        float px = 830 + E, py = 14, pw = 426, ph = 692;
         p.reset();
         p.setColor(0x02000000);
         p.setShadowLayer(22, 0, 14, night ? 0x99000000 : 0x4D000000);
@@ -2237,7 +2240,7 @@ final class ClassicView extends View {
     }
 
     private void drawFlap(Canvas c, Now n) {
-        float L = 816, R = 1256, T = 24, B = 696;
+        float L = 816 + E, R = 1256 + E, T = 24, B = 696;
         box(c, L, T, R, B, 22, P.panel);
         line(c, L, T, R, B, 22, P.panelLine, 1);
         tp.setLetterSpacing(0.12f);
@@ -2305,10 +2308,10 @@ final class ClassicView extends View {
             box(cv, b.left, b.top, b.right, b.bottom, 10, P.chip);
             if (warn) line(cv, b.left, b.top, b.right, b.bottom, 10, 0xFFFFAA3C, 1.5f);
         });
-        lists(c, tx + 20, 796, 24, 48, 18, 20, heebo8, heebo4, 0xFF1A1400, P.chipInk,
+        lists(c, tx + 20, 796 + E, 24, 48, 18, 20, heebo8, heebo4, 0xFF1A1400, P.chipInk,
                 (cv, b, on) -> box(cv, b.left, b.top, b.right, b.bottom, 10, on ? P.thumb : P.chip),
                 (cv, b, on) -> dashed(cv, b.left, b.top, b.right, b.bottom, 10, P.minor, 1.5f));
-        strip(c, new RectF(24, 86, 796, 652), 4, 2, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        strip(c, new RectF(24, 86, 796 + E, 652), 4 + (int) (E / 200), 2, 12, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             if (st == null) { dashed(cv, b.left, b.top, b.right, b.bottom, 12, P.minor, 1.5f); text(cv, "+", b.centerX(), b.centerY() + 14, 40, heebo4, P.dim, Paint.Align.CENTER); return; }
             float mid = b.centerY();
             boxV(cv, b.left, b.top, b.right, mid, 12, 0xFF2A2A2E, 0xFF1E1E21);
@@ -2322,7 +2325,7 @@ final class ClassicView extends View {
             textFit(cv, st.label(), b.centerX(), mid - 14, 28, heebo8, 0xFFF2F2F0, Paint.Align.CENTER, b.width() - 20);
             text(cv, freq, b.centerX(), mid + 38, 24, oswald5, 0xFFFFC93C, Paint.Align.CENTER);
         });
-        posbar(c, 230, 680, 360, P.track, P.thumb);
+        posbar(c, 230 + H2, 680, 360, P.track, P.thumb);
     }
 
     // =================================================================== touch
