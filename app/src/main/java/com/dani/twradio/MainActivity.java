@@ -415,9 +415,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
         no.setOnClickListener(v -> { pw.dismiss(); askBar = null; store.answer(st, raw, false); ctl.core.log("user: " + raw + " is not " + st.label() + " in " + Store.zone()); render(); });
         askBar = pw;
         try {
-            pw.showAtLocation(getWindow().getDecorView(), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, dp(120));
+            // a small capsule at the top, so it never covers the station buttons
+            pw.showAtLocation(getWindow().getDecorView(), Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, dp(92));
         } catch (Exception e) { askBar = null; return; }
-        ui.postDelayed(() -> { if (askBar == pw) { pw.dismiss(); askBar = null; } }, 15000);
+        ui.postDelayed(() -> { if (askBar == pw) { pw.dismiss(); askBar = null; } }, 12000);
     }
 
     private AlertDialog scanDialog;
