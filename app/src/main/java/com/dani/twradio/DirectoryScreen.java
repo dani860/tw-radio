@@ -79,7 +79,7 @@ final class DirectoryScreen {
             @Override public void afterTextChanged(Editable s) { query = s.toString().trim(); refill(); }
         });
 
-        newList = capsule("+ רשימה", v -> {
+        newList = capsule("צור רשימה חדשה", v -> {
             if (!selecting) { selecting = true; picked.clear(); refill(); }
             else if (!picked.isEmpty()) nameNewList();
         });
@@ -88,7 +88,7 @@ final class DirectoryScreen {
         LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(-2, dp(56));
         sortLp.setMarginStart(dp(10));
         head.addView(sortChip, sortLp);
-        close = capsule("סגור", v -> {
+        close = capsule("✕", v -> {
             if (selecting) { selecting = false; picked.clear(); refill(); }
             else dlg.dismiss();
         });
@@ -184,9 +184,9 @@ final class DirectoryScreen {
             close.setText("ביטול");
         } else {
             title.setText("כל התחנות · " + all.size());
-            newList.setText("+ רשימה");
+            newList.setText("צור רשימה חדשה");
             newList.setAlpha(1f);
-            close.setText("סגור");
+            close.setText("✕");
         }
         sortChip.setText(byFreq ? "לפי תדר" : "לפי שם");
         adapter.notifyDataSetChanged();
@@ -201,6 +201,7 @@ final class DirectoryScreen {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(20), dp(14), dp(12), dp(14));
         c.setMinimumHeight(dp(112));
+        c.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(150)));
         // flat card; only the playing (or ticked) one is marked, with a tint of the accent
         boolean ticked = selecting && picked.contains(st.id);
         GradientDrawable bg = new GradientDrawable();
@@ -248,8 +249,10 @@ final class DirectoryScreen {
         }));
         if (!selecting) top.addView(more, new LinearLayout.LayoutParams(dp(52), dp(44)));
         c.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        if (heb != null) {
-            TextView sent = Glass.text(a, st.label(), 14, "regular", Glass.DIM);
+        {
+            // always the second line (empty when there is no Latin name): every card the same
+            // height, so a taller one never runs into the card under it
+            TextView sent = Glass.text(a, heb != null ? st.label() : " ", 14, "regular", Glass.DIM);
             sent.setSingleLine(true);
             sent.setTextDirection(View.TEXT_DIRECTION_RTL);
             sent.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);

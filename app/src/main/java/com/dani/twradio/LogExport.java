@@ -180,6 +180,7 @@ public final class LogExport {
         sb.append("=== radio now ===\n");
         sb.append(String.format(Locale.US, "connected=%b band=%d freq=%d ps=\"%s\" pi=%04X flags=0x%02X rds=0x%02X%n",
                 core.connected, core.band, core.freq, core.ps, core.pi, core.statusFlags, core.rdsFlags));
+        sb.append("level? a=").append(core.levelA).append(" b=").append(core.levelB).append('\n');
         sb.append("range: ").append(core.rangeInfo)
                 .append(" · fm ").append(core.fmMin).append('-').append(core.fmMax).append(" step ").append(core.fmStep)
                 .append(" · region ").append(core.region).append(" · rdsUpdates=").append(core.rdsUpdates).append('\n');

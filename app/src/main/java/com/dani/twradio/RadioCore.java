@@ -64,6 +64,8 @@ public final class RadioCore {
     /** Called for each preset the radio itself has stored (index, freq, PI, name). */
     public interface PresetSink { void onPreset(int index, int freq, int pi, String name); }
     public PresetSink presetSink;
+    /** Two numbers the TopWay radio sends that may be the signal level (18.12: being checked in the logs). */
+    public volatile int levelA = -1, levelB = -1;
 
     public int userCommands = 0;
 

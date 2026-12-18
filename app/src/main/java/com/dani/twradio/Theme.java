@@ -59,7 +59,8 @@ public final class Theme {
     public static final Theme BROADCAST_T = broadcast();
     public static final Theme BASE_T = base();
     /** Order in the theme picker. */
-    public static final Theme[] ALL = {BASE_T, BROADCAST_T, MODERN_NIGHT, FUTURE, RETRO_T, TUBES_T, LCD_T, TRANSISTOR_T, FLAP_T};
+    // חדיש is now בסיס with one row of keys (Store.baseOneRow): it is no longer offered on its own
+    public static final Theme[] ALL = {BASE_T, BROADCAST_T, FUTURE, RETRO_T, TUBES_T, LCD_T, TRANSISTOR_T, FLAP_T};
 
     /** The theme to show now: the user's choice (the modern one has a day variant). */
     public static Theme resolve(Store st) {
@@ -86,7 +87,7 @@ public final class Theme {
 
     public static Theme byId(String id) {
         for (Theme t : ALL) if (t.id.equals(id)) return t;
-        return MODERN_NIGHT;
+        return BASE_T;
     }
 
     // ------------------------------------------------------------------

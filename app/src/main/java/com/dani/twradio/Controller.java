@@ -57,6 +57,9 @@ public final class Controller implements RadioCore.Listener {
             boolean am = !RadioCore.isFmRaw(freq);
             if (name.matches("[0-9.]+")) name = ""; // a bare frequency is not a station name
             Store.Station st = store.observe(freq, name, pi, am);
+            // the stock radio stored it here, so it is heard here: its first press needs no check
+            store.markGood(st, freq);
+            core.log("stock preset " + (idx + 1) + ": " + freq + " " + name + " -> " + st.label() + " (heard here)");
             presetIds.put(idx, st.id);
             changed();
         };
@@ -282,6 +285,7 @@ public final class Controller implements RadioCore.Listener {
             busy = true;
             waitFor(() -> matches(st) || foreign(st), 2500, g, done -> {
                 busy = false;
+                core.log("on " + raw + ": level? a=" + core.levelA + " b=" + core.levelB + " stereo=" + ((core.statusFlags & 0x10) != 0) + " pi=" + Integer.toHexString(core.pi));
                 if (matches(st)) {
                     store.markGood(st, raw);
                     setStatus("");
@@ -748,19 +752,51 @@ public final class Controller implements RadioCore.Listener {
             checkAreaList();
             boolean j = offerJoin();
             if (j != joinShown) { joinShown = j; changed(); }
-            if (!store.autoFollow || busy || scanning || core.freq <= 0) return;
+            if (weakOffer != 0 && (core.freq != weakFrom || scanning)) { weakOffer = 0; changed(); }
+            if (busy || scanning || core.freq <= 0) return;
             Store.Station st = currentStation();
             if (st == null || st.freqs.size() < 2 || !st.hasRds()) return;
             long now = SystemClock.elapsedRealtime();
             boolean rdsLost = core.rdsLostFor(30000) && now - core.lastFreqChange > 60000;
-            if (rdsLost && now - lastFollow > 300000) {
-                lastFollow = now;
+            if (!rdsLost || now - lastFollow < 300000) return;
+            lastFollow = now;
+            if (store.autoFollow) {
                 core.log("RDS lost on " + core.freq + ", following station");
                 setStatus("הקליטה נחלשה – עובר לתדר אחר של " + st.label());
                 play(st);
+                return;
             }
+            // not on its own: a small offer the driver can take or ignore
+            for (Store.Freq f : st.candidates())
+                if (Math.abs(f.raw - core.freq) > 5) {
+                    weakOffer = f.raw;
+                    weakFrom = core.freq;
+                    weakStationId = st.id;
+                    core.log("RDS lost on " + core.freq + ": offering " + f.raw + " for " + st.label());
+                    changed();
+                    break;
+                }
         }
     };
+
+    /** "The station faded here: go to X?" (0 = no offer). Taken with acceptWeak, dropped with dismissWeak. */
+    public volatile int weakOffer = 0;
+    private int weakFrom = 0;
+    private String weakStationId = null;
+
+    public String weakOfferText() {
+        Store.Station st = weakStationId == null ? null : store.stations.get(weakStationId);
+        if (weakOffer == 0 || st == null) return null;
+        return st.label() + " נחלשה · לעבור ל-" + RadioCore.formatFreq(weakOffer) + "?";
+    }
+
+    public void acceptWeak() {
+        int to = weakOffer;
+        weakOffer = 0;
+        if (to != 0) { core.takeAudio(); tuneTo(to, null); }
+    }
+
+    public void dismissWeak() { weakOffer = 0; changed(); }
 
     // ================= new area =================
     // Entering a ~10 km area never scanned, where nothing we know is heard: offer a

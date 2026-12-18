@@ -99,7 +99,12 @@ final class Updater {
         String date = new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US).format(new java.util.Date());
         new Glass.Builder(a)
                 .setTitle("הבדיקה לא הצליחה")
-                .setMessage("התאריך במכשיר: " + date + " (אם הוא לא נכון, החיבור המאובטח נכשל: כדאי לתקן בהגדרות המערכת).\n\n"
+                .setMessage((String.valueOf(lastError).contains("Trust anchor") || String.valueOf(lastError).contains("CertPath")
+                        ? "נראה שהאינטרנט כאן מסונן (נטפרי, רימון וכדומה): הסינון פותח חיבורים מאובטחים עם תעודה משלו, "
+                        + "והמכשיר לא מכיר אותה. התקינו את תעודת הסינון במכשיר (באתר של חברת הסינון יש הדרכה לאנדרואיד: "
+                        + "הגדרות ← אבטחה ← התקנת אישור ← אישור CA), ואז העדכון יעבוד מכאן.\n\n"
+                        : "")
+                        + "התאריך במכשיר: " + date + " (אם הוא לא נכון, החיבור המאובטח נכשל: כדאי לתקן בהגדרות המערכת).\n\n"
                         + "הסיבה הטכנית:\n" + lastError + "\n\nאפשר להוריד את הגרסה בדפדפן.")
                 .setPositiveButton("פתח בדפדפן", (d, w) -> {
                     try {

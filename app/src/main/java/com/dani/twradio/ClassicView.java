@@ -320,6 +320,14 @@ final class ClassicView extends View {
         wideX = 0;
         if (w / s > DW + 1) { wideX = w / s - DW; ox = 0; }
         E = wideX; H2 = wideX / 2;
+        // in the settings preview the retro frame's rounded corners show: nothing outside them
+        boolean clipCorners = preview && Theme.RETRO.equals(id);
+        if (clipCorners) {
+            c.save();
+            Path cp = new Path();
+            cp.addRoundRect(new RectF(0, 0, w, h), 18 * s, 18 * s, Path.Direction.CW);
+            c.clipPath(cp);
+        }
         // the background fills the whole view
         drawBackdrop(c, w, h, ox, oy, s);
         c.save();
@@ -347,11 +355,12 @@ final class ClassicView extends View {
             case Theme.TUBES: drawTubes(c, n); break;
             case Theme.LCD: drawLcd(c, n); break;
             case Theme.TRANSISTOR: drawTransistor(c, n); break;
-            case Theme.FLAP: drawFlap(c, n); break;
+            case Theme.FLAP: drawFlapDrawn(c, n); break;   // the earlier board (as the transistor), as Daniel asked 18.12
             default: drawModern(c, n);
         }
         c.restore();
         if (Theme.RETRO.equals(id)) retroFrame(c, w, h, s);
+        if (clipCorners) c.restore();
     }
 
     /** A thin brass frame round the whole screen, whatever its size. */
@@ -428,7 +437,7 @@ final class ClassicView extends View {
             p.setShader(null);
             return;
         }
-        if (Theme.FLAP.equals(id) && art("flip/frame") != null) {
+        if (Theme.FLAP.equals(id) && false) {   // the earlier board has its own background
             p.setShader(new RadialGradient(w / 2, h * 0.32f, Math.max(w, h) * 0.7f, 0xFF2A2418, 0xFF0D0C0B, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, p);
             p.setShader(null);
@@ -501,12 +510,14 @@ final class ClassicView extends View {
         n.counter = ctl.frequencyCounter();
         n.sub = !status.isEmpty() ? status : (core.rt == null ? "" : core.rt.trim());
         if (n.sub.isEmpty() && n.guess) n.sub = "כנראה · מהרשימה המובנית";
-        if (n.sub.isEmpty() && n.counter != null && n.counter[1] > 1) n.sub = "תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1];
         if (n.noConn) {
             String k = Platform.kind(a);
             n.sub = Platform.TOPWAY.equals(k) || Platform.JANCAR.equals(k) || k.startsWith(Platform.FYT) ? "" : "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון";
         }
-        if (!n.noConn && ctl.newAreaOffer != null && !ctl.scanning) {
+        String weak = ctl.weakOfferText();
+        if (!n.noConn && weak != null) {
+            n.pill = weak; n.pillTap = ctl::acceptWeak; n.pillHold = ctl::dismissWeak;
+        } else if (!n.noConn && ctl.newAreaOffer != null && !ctl.scanning) {
             n.pill = "אזור חדש · לסרוק?"; n.pillTap = a::confirmScan; n.pillHold = ctl::dismissNewArea;
         } else if (!n.noConn && ctl.offerJoin()) {
             String g = Seed.guess(f);
@@ -576,19 +587,44 @@ final class ClassicView extends View {
     }
 
     /** A picture stretched over a box, its corners ({@code s} picture pixels) kept at {@code bw} design units. */
+    private final android.util.LruCache<String, Bitmap> nineCache = new android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount(); }
+    };
+
+    /**
+     * A picture stretched keeping its corners. The nine pieces are put together once, on whole
+     * screen pixels, in a picture of their own, and that is drawn: drawn one by one on the scaled
+     * screen they left hairline seams, a grid of thin lines across every key.
+     */
     private void nine(Canvas c, Bitmap b, int s, float l, float t, float rr, float bt, float bw, boolean fill, Paint paint) {
         if (b == null) return;
         int W = b.getWidth(), H = b.getHeight();
         bw = Math.min(bw, Math.min((rr - l) / 2f, (bt - t) / 2f));
-        int[] sx = {0, s, W - s, W}, sy = {0, s, H - s, H};
-        float[] dx = {l, l + bw, rr - bw, rr}, dy = {t, t + bw, bt - bw, bt};
-        for (int i = 0; i < 3; i++)
-            for (int j = 0; j < 3; j++) {
-                if (!fill && i == 1 && j == 1) continue;
-                sr.set(sx[i], sy[j], sx[i + 1], sy[j + 1]);
-                dr.set(dx[i], dy[j], dx[i + 1], dy[j + 1]);
-                c.drawBitmap(b, sr, dr, paint);
-            }
+        float sc = Math.max(0.5f, scale);
+        int pw = Math.round((rr - l) * sc), ph = Math.round((bt - t) * sc);
+        if (pw < 2 || ph < 2) return;
+        int bp = Math.max(1, Math.round(bw * sc));
+        String key = System.identityHashCode(b) + ":" + s + ":" + pw + "x" + ph + ":" + bp + (fill ? "f" : "o");
+        Bitmap out = nineCache.get(key);
+        if (out == null) {
+            out = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
+            Canvas oc = new Canvas(out);
+            Paint fp = new Paint(Paint.FILTER_BITMAP_FLAG);
+            int[] sx = {0, s, W - s, W}, sy = {0, s, H - s, H};
+            int[] dx = {0, bp, pw - bp, pw}, dy = {0, bp, ph - bp, ph};
+            android.graphics.Rect si = new android.graphics.Rect(), di = new android.graphics.Rect();
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++) {
+                    if (!fill && i == 1 && j == 1) continue;
+                    if (dx[i + 1] <= dx[i] || dy[j + 1] <= dy[j]) continue;
+                    si.set(sx[i], sy[j], sx[i + 1], sy[j + 1]);
+                    di.set(dx[i], dy[j], dx[i + 1], dy[j + 1]);
+                    oc.drawBitmap(b, si, di, fp);
+                }
+            nineCache.put(key, out);
+        }
+        dr.set(l, t, rr, bt);
+        c.drawBitmap(out, null, dr, paint);
     }
 
     private void pic(Canvas c, Bitmap b, float l, float t, float rr, float bt, Paint paint) {
@@ -725,14 +761,23 @@ final class ClassicView extends View {
         p.setStrokeWidth(sw);
         path.reset();
         switch (kind) {
-            case GEAR:
-                c.drawCircle(12, 12, 3, p);
-                path.moveTo(12, 2); path.lineTo(12, 5); path.moveTo(12, 19); path.lineTo(12, 22);
-                path.moveTo(2, 12); path.lineTo(5, 12); path.moveTo(19, 12); path.lineTo(22, 12);
-                path.moveTo(4.9f, 4.9f); path.lineTo(7, 7); path.moveTo(17, 17); path.lineTo(19.1f, 19.1f);
-                path.moveTo(19.1f, 4.9f); path.lineTo(17, 7); path.moveTo(7, 17); path.lineTo(4.9f, 19.1f);
+            case GEAR: {
+                // a cog: eight flat teeth round a ring (not rays, which read as a sun)
+                c.drawCircle(12, 12, 3.2f, p);
+                int teeth = 8;
+                for (int i = 0; i < teeth * 2; i++) {
+                    double a0 = Math.PI * 2 * i / (teeth * 2) - Math.PI / 2;
+                    double a1 = Math.PI * 2 * (i + 1) / (teeth * 2) - Math.PI / 2;
+                    float rr = i % 2 == 0 ? 10f : 7.6f;
+                    float x0 = 12 + (float) Math.cos(a0) * rr, y0 = 12 + (float) Math.sin(a0) * rr;
+                    float x1 = 12 + (float) Math.cos(a1) * rr, y1 = 12 + (float) Math.sin(a1) * rr;
+                    if (i == 0) path.moveTo(x0, y0); else path.lineTo(x0, y0);
+                    path.lineTo(x1, y1);
+                }
+                path.close();
                 c.drawPath(path, p);
                 break;
+            }
             case LIST:
                 path.moveTo(9, 6); path.lineTo(20, 6); path.moveTo(9, 12); path.lineTo(20, 12); path.moveTo(9, 18); path.lineTo(20, 18);
                 c.drawPath(path, p);
@@ -827,6 +872,14 @@ final class ClassicView extends View {
 
     // ------------------------------------------------------------------- lists
     interface TabLook { void face(Canvas c, RectF b, boolean on); }
+
+    /** How wide the lists and their "+" are: a panel behind them is only as long as this. */
+    private float listsContent(float size, float pad, float h, Typeface on, Typeface off) {
+        float content = 0;
+        for (int i = 0; i < store.lists.size(); i++)
+            content += measure(store.lists.get(i).label(), size, i == store.activeList ? on : off) + 2 * pad + 8;
+        return content + h;
+    }
 
     /** The lists from the right edge leftwards, then "+"; scrolls sideways when they do not fit. */
     private void lists(Canvas c, float left, float right, float y, float h, float size, float pad, Typeface on, Typeface off,
@@ -964,8 +1017,8 @@ final class ClassicView extends View {
         int count = buttons();
         float pitch = pitch();
         c.save();
-        // retro: only whole keys show, nothing of the next ones peeks in at the sides
-        float side = Theme.RETRO.equals(id) ? 2 : 30;
+        // only whole keys show: nothing of the next ones peeks in at the sides (all themes)
+        float side = 2;
         c.clipRect(b.left - side, b.top - 30, b.right + side, b.bottom + 30);
         for (int slot = 0; slot < count; slot++) {
             int col, row;
@@ -1025,6 +1078,45 @@ final class ClassicView extends View {
         postInvalidateOnAnimation();
     }
 
+    // ------------------------------------------------------------------- "more frequencies"
+    /**
+     * The same control in every theme: a pill with an arrow, the words and one dot per frequency
+     * (the playing one filled). Tap: the station's next frequency; hold: its list of frequencies.
+     * x is the pill's centre, left or right edge as {@code al} says. Returns the pill.
+     */
+    private RectF moreFreq(Canvas c, float x, float cy, Paint.Align al, Now n, Typeface f, int fill, int line, int ink) {
+        if (n.counter == null || n.counter[1] < 2) return null;
+        String word = "עוד תדר";
+        float ts = 18, dots = n.counter[1] * 16, w = 22 + 26 + measure(word, ts, f) + 14 + dots + 18, h = 44;
+        float l = al == Paint.Align.CENTER ? x - w / 2 : (al == Paint.Align.RIGHT ? x - w : x);
+        RectF b = new RectF(l, cy - h / 2, l + w, cy + h / 2);
+        boolean down = pressedOn(b);
+        box(c, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), h / 2, fill);
+        if (Color.alpha(line) > 0) line(c, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), h / 2, line, 1.5f);
+        float yy = b.centerY() + (down ? 2 : 0);
+        // RTL: arrow on the right, then the words, then the dots
+        p.reset(); p.setAntiAlias(true); p.setColor(ink); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.2f);
+        p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+        float ax = b.right - 22;
+        path.reset();
+        path.moveTo(ax - 2, yy - 7); path.lineTo(ax - 9, yy); path.lineTo(ax - 2, yy + 7);
+        path.moveTo(ax - 9, yy); path.lineTo(ax + 4, yy);
+        c.drawPath(path, p);
+        float tx = b.right - 22 - 26;
+        float tw = text(c, word, tx, yy + ts * 0.36f, ts, f, ink, Paint.Align.RIGHT);
+        float dx = tx - tw - 14 - 6;
+        for (int i = 0; i < n.counter[1]; i++) {
+            boolean on = i == Math.max(1, n.counter[0]) - 1;
+            p.setStyle(on ? Paint.Style.FILL : Paint.Style.STROKE);
+            p.setStrokeWidth(2f);
+            c.drawCircle(dx, yy, on ? 6 : 5, p);
+            dx -= 16;
+        }
+        p.setStyle(Paint.Style.FILL);
+        add(b.left - 10, b.top - 10, b.right + 10, b.bottom + 10, ctl::nextFrequencyOfCurrent, a::showFrequencies);
+        return b;
+    }
+
     // ------------------------------------------------------------------- a suggestion pill
     private RectF pill(Canvas c, float cx, float cy, Now n, float size, Typeface f, int fill, int stroke, int ink, float rad, Paint.Align al) {
         float w = measure(n.pill, size, f) + 44;
@@ -1048,7 +1140,8 @@ final class ClassicView extends View {
         });
         x = statusChips(c, x, 34, 36, n);
         float right = 1248 + E, left = Math.max(x + 24, 600);
-        // the lists sit on one panel
+        left = Math.max(left, right - listsContent(18, 22, 44, heebo7, heebo5) - 14);
+        // the lists sit on one panel, as long as they are (more scroll inside it)
         box(c, left, 24, right, 80, 16, P.chip);
         lists(c, left + 6, right - 6, 30, 44, 18, 22, heebo7, heebo5, P.chipOnInk, P.dim,
                 (cv, b, on) -> { if (on) box(cv, b.left, b.top, b.right, b.bottom, 12, P.chipOn); },
@@ -1072,7 +1165,8 @@ final class ClassicView extends View {
         text(c, n.unit, fx + fw + 10, 308, 20, heebo4, P.dim, Paint.Align.LEFT);
         add(fx - 10, 262, fx + fw + uw + 20, 318, a::askFrequency, null);
         if (n.pill != null) pill(c, 640 + H2, 350, n, 19, heebo5, alpha(P.chip, 1f), alpha(P.acc, 0.6f), P.ink, 14, Paint.Align.CENTER);
-        else textFit(c, n.sub, 640 + H2, 352, 21, heebo4, P.dim, Paint.Align.CENTER, 860);
+        else textFit(c, n.sub, 640 + H2, 352, 21, heebo4, P.dim, Paint.Align.CENTER, n.counter != null && n.counter[1] > 1 ? 560 : 860);
+        moreFreq(c, 40, 345, Paint.Align.LEFT, n, heebo7, P.chip, alpha(P.acc, 0.5f), P.acc);
 
         ruler(c, new RectF(240, 430, 1040 + E, 488), 34, P.tick, P.minor, P.dim, heebo4, 15, P.acc, 0, P.acc);
 
@@ -1135,7 +1229,7 @@ final class ClassicView extends View {
             surface(cv, b, 16, P.chipOn, P.key, true);
             if (warn) line(cv, b.left, b.top, b.right, b.bottom, 16, 0xFFFFAA3C, 1.5f);
         });
-        float left = 600 + E, right = 1248 + E;
+        float right = 1248 + E, left = Math.max(600 + E, right - listsContent(19, 24, 48, rubik6, rubik4) - 10);
         RectF seg = new RectF(left, 24, right, 80);
         box(c, seg.left, seg.top, seg.right, seg.bottom, 16, P.key);
         line(c, seg.left, seg.top, seg.right, seg.bottom, 16, P.chipLine, 1.5f);
@@ -1168,19 +1262,8 @@ final class ClassicView extends View {
         add(fx - 10, 162, fx + fw + uw + 30, 280, a::askFrequency, null);
         float ly = 300;
         if (n.counter != null && n.counter[1] > 1) {
-            float dx = CX - (n.counter[1] - 1) * 9;
-            for (int i = 0; i < n.counter[1]; i++) {
-                p.reset();
-                p.setAntiAlias(true);
-                p.setColor(P.acc);
-                p.setStyle(i == Math.max(1, n.counter[0]) - 1 ? Paint.Style.FILL : Paint.Style.STROKE);
-                p.setStrokeWidth(1.6f);
-                c.drawCircle(dx, ly, 5, p);
-                dx += 18;
-            }
-            p.setStyle(Paint.Style.FILL);
-            add(CX - 80, ly - 16, CX + 80, ly + 16, ctl::nextFrequencyOfCurrent, a::showFrequencies);
-            ly += 34;
+            moreFreq(c, CX, ly + 4, Paint.Align.CENTER, n, rubik6, P.chipOn, P.chipLine, P.acc);
+            ly += 42;
         } else ly += 24;
         if (n.pill != null) pill(c, CX, ly - 6, n, 18, rubik6, P.chipOn, alpha(P.acc, 0.7f), P.ink, 14, Paint.Align.CENTER);
         else if (!n.sub.startsWith("תדר נוסף")) textFit(c, n.sub, CX, ly, 20, rubik4, P.dim, Paint.Align.CENTER, 900);
@@ -1196,7 +1279,9 @@ final class ClassicView extends View {
         ruler(c, new RectF(224, 364, 1056 + E, 434), 40, alpha(P.dim, 0.55f), P.minor, P.dim, rubik4, 14, P.acc, 0, alpha(P.dim, 0.6f));
 
         // the buttons: 4 × 2, a page at a time
-        strip(c, new RectF(48, 456, 1232 + E, 690), 4 + (int) (E / 300), 2, 16, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
+        boolean oneRow = store.baseOneRow;
+        strip(c, oneRow ? new RectF(48, 500, 1232 + E, 668) : new RectF(48, 456, 1232 + E, 690),
+                oneRow ? 5 + (int) (E / 240) : 4 + (int) (E / 300), oneRow ? 1 : 2, 16, n, (cv, b, slot, st, on, manual, more, level, freq) -> {
             float rad = 22;
             if (st == null) {
                 box(cv, b.left, b.top, b.right, b.bottom, rad, alpha(P.key, 0.4f));
@@ -1325,7 +1410,8 @@ final class ClassicView extends View {
         text(c, n.unit, fx + fw + 10, 318, 18, heebo4, P.dim, Paint.Align.LEFT);
         add(fx - 10, 272, fx + fw + uw + 20, 328, a::askFrequency, null);
         if (n.pill != null) pill(c, 640 + H2, 356, n, 18, heebo7, P.chip, P.acc, P.ink, 23, Paint.Align.CENTER);
-        else textFit(c, n.sub, 640 + H2, 360, 20, heebo4, P.dim, Paint.Align.CENTER, 860);
+        else textFit(c, n.sub, 640 + H2, 360, 20, heebo4, P.dim, Paint.Align.CENTER, n.counter != null && n.counter[1] > 1 ? 560 : 860);
+        moreFreq(c, 40, 352, Paint.Align.LEFT, n, heebo7, P.chip, alpha(P.acc, 0.6f), P.acc);
 
         ruler(c, new RectF(240, 432, 1040 + E, 488), 34, P.acc, P.minor, P.dim, heebo4, 15, P.pink, night ? P.pink : 0, P.pink);
 
@@ -1400,7 +1486,7 @@ final class ClassicView extends View {
         final float e = wideX, h2 = e / 2;
 
         // top: brass plates, the stereo lamp, AF; the lists as leather tabs
-        float x = tools(c, 40, 30, 46, 19, frank7, CREAM, CREAM, 14, (cv, b, warn) -> {
+        float x = tools(c, 40, 24, 58, 21, frank7, CREAM, CREAM, 18, (cv, b, warn) -> {
             boolean down = pressedOn(b);
             nine(cv, art("retro/leather"), 22, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 12, true, artPaint(down ? 0.85f : 1f, 1f));
             if (warn) line(cv, b.left + 3, b.top + 3, b.right - 3, b.bottom - 3, 8, 0xFFFFAA3C, 2);
@@ -1411,7 +1497,7 @@ final class ClassicView extends View {
         p.setAntiAlias(true);
         p.setColor(n.stereo ? lampOn : 0xFF6A5030);
         if (n.stereo) p.setShadowLayer(8, 0, 0, lampOn);
-        c.drawCircle(x + 6, 51, 5, p);
+        c.drawCircle(x + 6, 53, 5, p);
         p.clearShadowLayer();
         tp.setShadowLayer(2, 0, 2, 0x99000000);
         tp.setLetterSpacing(0.1f);
@@ -1421,22 +1507,23 @@ final class ClassicView extends View {
         tp.setLetterSpacing(0);
         tp.clearShadowLayer();
         add(ax - 8, 24, ax + aw + 8, 80, () -> ctl.setAfWanted(!core.afOn()), null);
-        lists(c, ax + aw + 30, 1240 + e, 30, 46, 19, 18, frank7, frank4, 0xFFFFD9A0, alpha(CREAM, 0.82f),
+        lists(c, ax + aw + 30, 1240 + e, 24, 58, 21, 22, frank7, frank4, 0xFFFFD9A0, alpha(CREAM, 0.82f),
                 (cv, b, on) -> nine(cv, art(on ? "retro/leather_on" : "retro/leather"), 22, b.left, b.top, b.right, b.bottom, 12, true,
                         artPaint(on ? 1f : dk, 1f)),
                 (cv, b, on) -> nine(cv, art("retro/leather"), 22, b.left, b.top, b.right, b.bottom, 12, true, artPaint(dk, 1f)));
 
-        // the name, engraved in cream on the wood
-        float nameLeft = 420, nameR = 1220 + e;
-        float ns = fitSize(n.name, 48, frank7, nameR - nameLeft);
+        // the name, engraved in cream on the wood, in the middle (the bigger keys above need the room)
+        final float NX = 640 + h2, nameW = 600;
+        float ns = fitSize(n.name, 48, frank7, nameW);
         tp.setShadowLayer(3, 0, 2, 0x99000000);
-        text(c, n.name, nameR, 140, ns, frank7, n.noConn ? 0xFFFFAA3C : (n.guess ? alpha(CREAM, 0.75f) : CREAM), Paint.Align.RIGHT);
+        text(c, n.name, NX, 136, ns, frank7, n.noConn ? 0xFFFFAA3C : (n.guess ? alpha(CREAM, 0.75f) : CREAM), Paint.Align.CENTER);
         tp.clearShadowLayer();
-        add(Math.max(nameLeft, nameR - measure(n.name, ns, frank7)) - 8, 92, nameR + 6, 150, this::nameTap, a::showFrequencies);
+        float nmw = Math.min(nameW, measure(n.name, ns, frank7));
+        add(NX - nmw / 2 - 8, 96, NX + nmw / 2 + 8, 146, this::nameTap, a::showFrequencies);
         if (!n.sub.isEmpty() && n.pill == null && !n.sub.startsWith("תדר נוסף"))
-            textFit(c, n.sub, nameR, 164, 17, frank4, alpha(CREAM, 0.82f), Paint.Align.RIGHT, nameR - nameLeft);
+            textFit(c, n.sub, NX, 162, 17, frank4, alpha(CREAM, 0.82f), Paint.Align.CENTER, nameW);
         // the station's other frequency, or a suggestion, on a leather tab at the left
-        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
+        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ עוד תדר · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
         if (tag != null) {
             float tw = measure(tag, 18, frank4) + 40;
             RectF tb = new RectF(60, 104, 60 + tw, 150);
@@ -1687,7 +1774,7 @@ final class ClassicView extends View {
             textFit(c, n.sub, nameR, 174, 17, heebo4, alpha(CREAM, 0.75f), Paint.Align.RIGHT, nameR - nameLeft);
         tp.clearShadowLayer();
         add(Math.max(nameLeft, nameR - measure(n.name, ns, heebo7)) - 8, 90, nameR + 10, 186, this::nameTap, a::showFrequencies);
-        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
+        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ עוד תדר · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
         if (tag != null) {
             float tw = Math.min(360, measure(tag, 17, heebo5));
             tp.setShadowLayer(8, 0, 0, alpha(GLOW, 0.6f));
@@ -1754,39 +1841,53 @@ final class ClassicView extends View {
             c.restore();
         }
 
-        // four nixie tubes; the digits glow amber, the dot between the last two
-        String fq = n.freq;
-        boolean dot = fq.indexOf('.') >= 0;
-        String dg = fq.replace(".", "");
-        while (dg.length() < 4) dg = " " + dg;
-        if (dg.length() > 4) dg = dg.substring(dg.length() - 4);
-        float tw = 104, th = 222, tx0 = 572 + H2, ty = 206;
-        for (int i = 0; i < 4; i++) {
-            float tx = tx0 + i * 112;
-            blob(c, tx + tw / 2, ty + th - 4, 46, 10, 0xAA000000);
-            char ch = dg.charAt(i);
-            if (ch != ' ') blob(c, tx + tw / 2, ty + 86, 46, 56, alpha(0xFFFF7A10, 0.28f));
-            pic(c, art("tubes/tube"), tx, ty, tx + tw, ty + th, artPaint(1f, 1f));
-            if (ch != ' ') {
-                tp.setShadowLayer(14, 0, 0, alpha(0xFFFF6A00, 0.95f));
-                text(c, String.valueOf(ch), tx + tw / 2, ty + 114, 78, oswald3, 0xFFFFB35C, Paint.Align.CENTER);
-                tp.setShadowLayer(5, 0, 0, 0xFFFF8A1E);
-                text(c, String.valueOf(ch), tx + tw / 2, ty + 114, 78, oswald3, 0xFFFFC27A, Paint.Align.CENTER);
-                tp.clearShadowLayer();
-            }
+        // an old analogue dial (no number tubes): ivory face, a fixed scale of the whole band,
+        // the stations as small marks, a red needle where we are, the number engraved in a corner
+        float dl = 560, dr2 = 1100 + E, dt = 206, db = 428;
+        blob(c, (dl + dr2) / 2, db - 4, (dr2 - dl) * 0.5f, 22, 0xAA000000);
+        box(c, dl - 6, dt - 6, dr2 + 6, db + 6, 22, 0xFF120F0C);
+        boxV(c, dl, dt, dr2, db, 18, night ? 0xFF8E7C5A : 0xFFF1E4C2, night ? 0xFF6E5D40 : 0xFFDCC99C);
+        if (night) blob(c, (dl + dr2) / 2, (dt + db) / 2, (dr2 - dl) * 0.45f, 90, alpha(0xFFFFB45A, 0.35f));
+        line(c, dl + 8, dt + 8, dr2 - 8, db - 8, 12, 0x553A2A1C, 1.5f);
+        boolean amD = core.isAm();
+        int lo = amD ? (core.amMin > 0 ? core.amMin : 522) : (core.fmMin > 0 ? core.fmMin : 8750);
+        int hi = amD ? (core.amMax > 0 ? core.amMax : 1620) : (core.fmMax > 0 ? core.fmMax : 10800);
+        float fl = dl + 46, fr = dr2 - 46, base = dt + 128;
+        int dInk = 0xFF2E2014;
+        int stepD = amD ? 18 : 50, majD = amD ? 90 : 100, labD = amD ? 180 : 200;
+        for (int raw = lo - lo % stepD; raw <= hi; raw += stepD) {
+            if (raw < lo) continue;
+            float xx = fl + (raw - lo) * (fr - fl) / (float) (hi - lo);
+            boolean major = raw % majD == 0, lab = raw % labD == 0;
+            float th = lab ? 26 : (major ? 18 : 9);
+            box(c, xx - (major ? 1.1f : 0.6f), base - th, xx + (major ? 1.1f : 0.6f), base, 0, alpha(dInk, major ? 0.9f : 0.55f));
+            if (lab) text(c, amD ? String.valueOf(raw) : String.valueOf(raw / 100), xx, base + 34, 22, oswald3, dInk, Paint.Align.CENTER);
         }
-        if (dot) {
+        box(c, fl, base, fr, base + 2, 0, alpha(dInk, 0.8f));
+        // saved stations: small marks above the scale
+        p.reset(); p.setAntiAlias(true); p.setColor(alpha(0xFF8A2A10, 0.75f));
+        for (Store.Station st : store.stations.values())
+            for (Store.Freq fr2 : st.freqs) {
+                if (RadioCore.isFmRaw(fr2.raw) == amD || fr2.raw < lo || fr2.raw > hi) continue;
+                float xx = fl + (fr2.raw - lo) * (fr - fl) / (float) (hi - lo);
+                c.drawCircle(xx, base - 36, 2.6f, p);
+            }
+        tp.setLetterSpacing(0.12f);
+        text(c, amD ? "AM · kHz" : "FM · MHz", fl, dt + 40, 15, heebo7, alpha(dInk, 0.6f), Paint.Align.LEFT);
+        tp.setLetterSpacing(0);
+        text(c, n.freq, fr, dt + 48, 34, oswald3, dInk, Paint.Align.RIGHT);
+        int nowF = dragPreview > 0 ? dragPreview : (shownFreq > 0 ? shownFreq : core.freq);
+        if (nowF >= lo && nowF <= hi) {
+            float nx = fl + (nowF - lo) * (fr - fl) / (float) (hi - lo);
             p.reset();
             p.setAntiAlias(true);
-            p.setColor(0xFFFFB35C);
-            p.setShadowLayer(8, 0, 0, 0xFFFF6A00);
-            c.drawCircle(tx0 + 3 * 112 - 3.5f, ty + 128, 4.5f, p);
+            p.setShadowLayer(6, 2, 2, 0x66000000);
+            p.setColor(0xFFC21E10);
+            r.set(nx - 1.6f, dt + 58, nx + 1.6f, db - 22);
+            c.drawRoundRect(r, 1.6f, 1.6f, p);
             p.clearShadowLayer();
         }
-        tp.setShadowLayer(8, 0, 0, alpha(GLOW, 0.6f));
-        text(c, n.unit, tx0 + 4 * 112 + 2, ty + 132, 20, heebo5, AMB, Paint.Align.LEFT);
-        tp.clearShadowLayer();
-        add(tx0 - 10, ty, tx0 + 4 * 112 + 60, ty + th, a::askFrequency, null);
+        add(dl, dt, dr2, db, a::askFrequency, null);
 
         // the scale in the dark glass strip, with a glowing needle in the middle
         nine(c, art("tubes/strip"), 50, 36, 452, 1244 + E, 526, 24, true, artPaint(1f, 1f));
@@ -2016,32 +2117,20 @@ final class ClassicView extends View {
         String shown = n.freq;
         while (shown.length() < ghost.length()) shown = " " + shown;
         float digitsRight = il + 520;
-        text(c, ghost, digitsRight, T + 196, 140, mono, alpha(0xFF3C5A0C, 0.22f), Paint.Align.RIGHT);
-        text(c, shown, digitsRight, T + 196, 140, mono, INK, Paint.Align.RIGHT);
-        text(c, n.unit, digitsRight + 10, T + 196, 24, mono, INK, Paint.Align.LEFT);
-        add(il, T + 70, digitsRight + 70, T + 210, a::askFrequency, null);
+        // everything inside the glass ends by T + 212: lower down the frame hides it
+        text(c, ghost, digitsRight, T + 184, 128, mono, alpha(0xFF3C5A0C, 0.22f), Paint.Align.RIGHT);
+        text(c, shown, digitsRight, T + 184, 128, mono, INK, Paint.Align.RIGHT);
+        text(c, n.unit, digitsRight + 10, T + 184, 24, mono, INK, Paint.Align.LEFT);
+        add(il, T + 70, digitsRight + 70, T + 200, a::askFrequency, null);
         // the name on the right of the glass, the station's text under it
         float nameW = ir - (digitsRight + 110);
         float nameSize = fitSize(n.name, 50, heebo8, nameW);
-        text(c, n.name, ir, T + 150, nameSize, heebo8, n.noConn ? 0xFF8A3A0A : (n.guess ? alpha(INK, 0.7f) : INK), Paint.Align.RIGHT);
-        add(ir - nameW, T + 96, ir + 10, T + 166, this::nameTap, a::showFrequencies);
-        if (n.pill != null) pill(c, ir, T + 196, n, 17, heebo7, alpha(INK, 0.08f), INK, INK, 6, Paint.Align.RIGHT);
-        else textFit(c, n.sub, ir, T + 194, 19, heebo5, alpha(INK, 0.85f), Paint.Align.RIGHT, nameW);
-        if (n.counter != null && n.counter[1] > 1) {
-            // the station's frequencies as dots, the playing one filled
-            float dx = ir - 6;
-            for (int i = n.counter[1] - 1; i >= 0; i--) {
-                p.reset();
-                p.setAntiAlias(true);
-                p.setColor(INK);
-                p.setStyle(i == Math.max(1, n.counter[0]) - 1 ? Paint.Style.FILL : Paint.Style.STROKE);
-                p.setStrokeWidth(1.6f);
-                c.drawCircle(dx, T + 222, 5, p);
-                dx -= 18;
-            }
-            p.setStyle(Paint.Style.FILL);
-            add(dx - 10, T + 206, ir + 10, T + 238, ctl::nextFrequencyOfCurrent, a::showFrequencies);
-        }
+        boolean more = n.counter != null && n.counter[1] > 1;
+        text(c, n.name, ir, T + 126, nameSize, heebo8, n.noConn ? 0xFF8A3A0A : (n.guess ? alpha(INK, 0.7f) : INK), Paint.Align.RIGHT);
+        add(ir - nameW, T + 80, ir + 10, T + 140, this::nameTap, a::showFrequencies);
+        if (n.pill != null) pill(c, ir, T + 168, n, 17, heebo7, alpha(INK, 0.08f), INK, INK, 6, Paint.Align.RIGHT);
+        else textFit(c, n.sub, ir, T + 162, 18, heebo5, alpha(INK, 0.85f), Paint.Align.RIGHT, nameW);
+        if (more && n.pill == null) moreFreq(c, ir, T + 192, Paint.Align.RIGHT, n, heebo7, alpha(INK, 0.1f), alpha(INK, 0.55f), INK);
         // the lamps and the signal, beside the glass
         float lx = R + 24;
         pic(c, art(n.stereo ? "lcd/led_on" : "lcd/led"), lx, T + 14, lx + 44, T + 58, artPaint(1f, 1f));
@@ -2087,9 +2176,10 @@ final class ClassicView extends View {
             if (manual && !on) nine(cv, art("lcd/key_on"), 60, b.left, b.top, b.right, b.bottom, 24, true, artPaint(1f, 0.35f));
             int ki = on ? 0xFFEFFFD8 : LIGHT, sub = on ? 0xFFB6FF6A : DIM;
             text(cv, String.valueOf(slot + 1), b.right - 18, b.top + 26, 15, mono, alpha(sub, 0.8f), Paint.Align.RIGHT);
-            textFit(cv, st.label(), b.centerX(), b.centerY() + 6, 26, heebo7, ki, Paint.Align.CENTER, b.width() - 28);
+            // the key's face sits above its lip: the words a little higher than the middle
+            textFit(cv, st.label(), b.centerX(), b.centerY() - 2, 26, heebo7, ki, Paint.Align.CENTER, b.width() - 28);
             String mr = more > 0 ? "+" + more + "  " : "";
-            text(cv, mr + freq, b.centerX(), b.bottom - 16, 18, mono, sub, Paint.Align.CENTER);
+            text(cv, mr + freq, b.centerX(), b.bottom - 26, 18, mono, sub, Paint.Align.CENTER);
             bars(cv, b.left + 16 + 4 * 4 + 3 * 3, b.top + 26, level, sub, alpha(sub, 0.25f), 13);
         });
         posbar(c, 490 + H2, 690, 300, 0x33FFFFFF, GLOW);
@@ -2203,9 +2293,6 @@ final class ClassicView extends View {
         if (art("transistor/speaker") == null) { drawTransistorDrawn(c, n); return; }
         final int INK = 0xFF2A1C16, RED = 0xFFB5121B, DARK = 0xFF1E1E1E;
         final float dk = night ? 0.72f : 1f;
-        // a chrome trim round the case
-        line(c, 8, 8, 1272 + E, 712, 30, 0xFFB0B0B0, 3);
-        line(c, 11, 11, 1269 + E, 709, 27, 0xAAFFFFFF, 1.5f);
         // the keys sit in a dark tray set into the case
         p.reset();
         p.setAntiAlias(true);
@@ -2217,13 +2304,17 @@ final class ClassicView extends View {
         line(c, 15, 83, 821 + E, 675, 27, night ? 0xFF9C927E : 0xFFD8CCB2, 4);
 
         // left top: chrome tools, the lists as cream pills (the active one lit chrome)
-        float tx = tools(c, 26, 18, 56, 18, rubik6, DARK, DARK, 18, (cv, b, warn) -> {
+        // cream keys, by day and by night (no silver): the active list carries a red line
+        float tx = tools(c, 26, 20, 56, 18, rubik6, INK, RED, 18, (cv, b, warn) -> {
             boolean down = pressedOn(b);
-            nine(cv, art("transistor/chrome"), 80, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 26, true, artPaint(dk * (down ? 0.85f : 1f), 1f));
+            nine(cv, art("transistor/pill"), 80, b.left, b.top + (down ? 2 : 0), b.right, b.bottom + (down ? 2 : 0), 26, true, artPaint(dk * (down ? 0.88f : 1f), 1f));
             if (warn) line(cv, b.left + 4, b.top + 4, b.right - 4, b.bottom - 4, 22, 0xFFFFAA3C, 2);
         });
-        lists(c, tx + 14, 810 + E, 18, 56, 18, 22, rubik6, rubik4, RED, INK,
-                (cv, b, on) -> nine(cv, art(on ? "transistor/chrome_on" : "transistor/pill"), 80, b.left, b.top, b.right, b.bottom, 26, true, artPaint(on ? 1f : dk, 1f)),
+        lists(c, tx + 14, 810 + E, 20, 56, 18, 22, rubik6, rubik4, RED, INK,
+                (cv, b, on) -> {
+                    nine(cv, art("transistor/pill"), 80, b.left, b.top, b.right, b.bottom, 26, true, artPaint(on ? 1f : dk * 0.92f, 1f));
+                    if (on) box(cv, b.left + 22, b.bottom - 9, b.right - 22, b.bottom - 5, 2, RED);
+                },
                 (cv, b, on) -> pic(cv, art("transistor/knob_cream"), b.centerX() - 28, b.centerY() - 28, b.centerX() + 28, b.centerY() + 28, artPaint(dk, 1f)));
 
         // the station tiles, 4 × 2
@@ -2312,7 +2403,7 @@ final class ClassicView extends View {
         }
 
         // the station's other frequency (or a suggestion) on a cream pill
-        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ תדר נוסף לתחנה · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
+        String tag = n.pill != null ? n.pill : (n.counter != null ? "‹ עוד תדר · " + Math.max(1, n.counter[0]) + " מתוך " + n.counter[1] : null);
         if (tag != null) {
             RectF tb = new RectF(px + 46, py + 404, px + pw - 46, py + 462);
             boolean down = pressedOn(tb);
@@ -2339,6 +2430,28 @@ final class ClassicView extends View {
             text(c, "0.1", b.centerX(), b.bottom + 16, 15, rubik8, 0xFFFFE9E3, Paint.Align.CENTER);
         }
         seekStepHits(sd, td, su, tu);
+        caseFrame(c, 14, night ? 0xFF3A2C24 : 0xFF5A4334, night ? 0xFF1E1612 : 0xFF33251C, 0xFFC9C2B4);
+    }
+
+    /**
+     * A frame over the whole screen, like the wood of the retro set: a band of {@code band}
+     * from the edges, rounded inside, with a thin bright line where it meets the face.
+     */
+    private void caseFrame(Canvas c, float band, int top, int bottom, int edge) {
+        float W = DW + E, H = DH;
+        path.reset();
+        path.setFillType(Path.FillType.EVEN_ODD);
+        path.addRect(-40, -40, W + 40, H + 40, Path.Direction.CW);
+        r.set(band, band, W - band, H - band);
+        path.addRoundRect(r, 28, 28, Path.Direction.CW);
+        p.reset();
+        p.setAntiAlias(true);
+        p.setShader(new LinearGradient(0, 0, 0, H, top, bottom, Shader.TileMode.CLAMP));
+        c.drawPath(path, p);
+        p.setShader(null);
+        path.setFillType(Path.FillType.WINDING);
+        line(c, band, band, W - band, H - band, 28, edge, 2);
+        line(c, band + 2, band + 2, W - band - 2, H - band - 2, 26, 0x33000000, 2);
     }
 
     /** The first drawn transistor, used only if its pictures are missing. */

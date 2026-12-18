@@ -1004,68 +1004,74 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 .setTitle("התדרים של " + st.label())
                 .setView(new ScrollView(this) {{ addView(box); }})
                 .setNeutralButton("בדוק את כולם", null)
-                .setNegativeButton("סגור", null)
+                .setNegativeButton("✕", null)
                 .create();
         fill[0] = () -> {
             box.removeAllViews();
             for (final Store.Freq f : st.ranked()) {
+                // one compact row per frequency: the number, its reception, what is known about it
+                // here, and two plain buttons. The playing one is outlined; one that is "not here"
+                // is faded and offers "back".
                 boolean on = f.raw == core.freq;
-                LinearLayout row = new LinearLayout(this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(20), 0, dp(20), 0);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(16));
-                bg.setColor(on ? (ACCENT & 0x00FFFFFF) | 0x33000000 : Glass.WASH);
-                if (on) bg.setStroke(dp(2), ACCENT);
-                row.setBackground(bg);
-                TextView fq = text(RadioCore.formatFreq(f.raw), 34, TEXT, true);
-                fq.setTextDirection(View.TEXT_DIRECTION_LTR);
-                row.addView(fq, new LinearLayout.LayoutParams(0, -2, 1f));
-                int b = Store.bars(f);
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < 5; i++) sb.append(i < b ? "▮" : "▯");
-                LinearLayout info = new LinearLayout(this);
-                info.setOrientation(LinearLayout.VERTICAL);
-                info.addView(text(sb.toString(), 26, b >= 3 ? ACCENT : TEXT_DIM, false));
-                String extra = (f.stereoAt > 0 ? "סטריאו · " : "") + (f.piMs > 0 ? "RDS תוך " + String.format(java.util.Locale.US, "%.1f", f.piMs / 1000f) + " ש׳" : "RDS לא נמדד");
-                info.addView(text(on ? "מתנגן עכשיו · " + extra : extra, 15, TEXT_DIM, false));
-                row.addView(info, new LinearLayout.LayoutParams(-2, -2));
-                row.setOnClickListener(v -> ctl.tuneTo(f.raw, ok -> fill[0].run()));
-                // the user's own answer for this area: tap to change it (yes ↔ no)
                 final int ans = st.answerHere(f.raw);
                 String zn = Store.zone();
                 String where = "?".equals(zn) || zn.startsWith("g") ? "כאן" : "ב" + zn;
-                String said = ans > 0 ? "✓ שלה " + where : (ans < 0 ? "✕ לא שלה " + where : (f.mapOnly() ? "מהמפה · לא נבדק " + where : "נקלט · לא נשאלת " + where));
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(18), dp(6), dp(10), dp(6));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(14));
+                bg.setColor(on ? (ACCENT & 0x00FFFFFF) | 0x26000000 : Glass.WASH);
+                if (on) bg.setStroke(dp(2), ACCENT);
+                row.setBackground(bg);
+                TextView fq = text(RadioCore.formatFreq(f.raw), 28, ans < 0 ? TEXT_DIM : TEXT, true);
+                fq.setTextDirection(View.TEXT_DIRECTION_LTR);
+                row.addView(fq, new LinearLayout.LayoutParams(dp(110), -2));
+                int b = Store.bars(f);
+                StringBuilder sb = new StringBuilder();
+                for (int k = 0; k < 5; k++) sb.append(k < b ? "▮" : "▯");
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                String state = on ? "מתנגן עכשיו" : (ans > 0 ? "שלה " + where + " ✓" : (ans < 0 ? "לא שלה " + where : (f.mapOnly() ? "מהמפה · עוד לא נשמע " + where : "נקלט · לא נבדק " + where)));
                 Integer disp = st.disputed.get(Store.snap(f.raw) + "@" + zn);
-                if (ans > 0 && disp != null) said += " · נשמעה כאן גם תחנה אחרת";
-                TextView mine = text(said, 15, ans > 0 ? ACCENT : TEXT_DIM, ans != 0);
-                mine.setGravity(Gravity.CENTER);
-                mine.setPadding(dp(14), 0, dp(14), 0);
-                GradientDrawable mb = new GradientDrawable();
-                mb.setCornerRadius(dp(14));
-                mb.setStroke(Math.max(1, dp(1)), (TEXT_DIM & 0x00FFFFFF) | 0x66000000);
-                mine.setBackground(mb);
-                mine.setContentDescription("לשנות את התשובה לאזור הזה");
-                mine.setOnClickListener(v -> {
-                    store.answer(st, f.raw, ans <= 0);
-                    ctl.core.log("user: " + f.raw + (ans <= 0 ? " is " : " is not ") + st.label() + " in " + Store.zone() + " (frequencies list)");
+                if (ans > 0 && disp != null) state += " · נשמעה כאן גם תחנה אחרת";
+                info.addView(text(state, 16, on || ans > 0 ? ACCENT : TEXT_DIM, on));
+                info.addView(text(sb + (f.stereoAt > 0 ? "  סטריאו" : ""), 15, b >= 3 ? ACCENT : TEXT_DIM, false));
+                LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -2, 1f);
+                il.setMarginStart(dp(10));
+                row.addView(info, il);
+                row.setOnClickListener(v -> ctl.tuneTo(f.raw, ok -> fill[0].run()));
+                // "not here" / "back": the answer for this area only
+                TextView here = text(ans < 0 ? "להחזיר" : "לא כאן", 16, ans < 0 ? ACCENT : TEXT, true);
+                here.setGravity(Gravity.CENTER);
+                here.setPadding(dp(14), 0, dp(14), 0);
+                GradientDrawable hb = new GradientDrawable();
+                hb.setCornerRadius(dp(12));
+                hb.setStroke(Math.max(1, dp(2)), ans < 0 ? ACCENT : (TEXT_DIM & 0x00FFFFFF) | 0x88000000);
+                here.setBackground(hb);
+                here.setContentDescription(ans < 0 ? "להחזיר את התדר באזור הזה" : "התדר הזה לא של התחנה באזור הזה");
+                here.setOnClickListener(v -> {
+                    store.answer(st, f.raw, ans < 0);
+                    ctl.core.log("user: " + f.raw + (ans < 0 ? " is " : " is not ") + st.label() + " in " + Store.zone() + " (frequencies list)");
                     fill[0].run();
                     render();
                 });
-                LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-2, dp(52));
-                ml.setMarginStart(dp(12));
-                row.addView(mine, ml);
-                TextView del = text("✕", 26, TEXT_DIM, false);
+                LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, dp(48));
+                hl.setMarginStart(dp(8));
+                row.addView(here, hl);
+                TextView del = text("מחק", 16, TEXT_DIM, true);
                 del.setGravity(Gravity.CENTER);
-                del.setPadding(dp(18), 0, 0, 0);
-                del.setContentDescription("הסר את התדר");
+                del.setPadding(dp(14), 0, dp(14), 0);
+                del.setContentDescription("להסיר את התדר מהתחנה לגמרי");
                 del.setOnClickListener(v -> new Glass.Builder(this)
-                        .setMessage("להסיר את " + RadioCore.formatFreq(f.raw) + " מ" + st.label() + "?")
+                        .setMessage("להסיר את " + RadioCore.formatFreq(f.raw) + " מ" + st.label() + " לגמרי (בכל הארץ)?")
                         .setPositiveButton("הסר", (d2, w2) -> { store.dropFreq(st, f.raw); fill[0].run(); render(); })
                         .setNegativeButton("ביטול", null).show());
-                row.addView(del, new LinearLayout.LayoutParams(dp(56), dp(72)));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(120));
-                lp.bottomMargin = dp(12);
+                LinearLayout.LayoutParams dl2 = new LinearLayout.LayoutParams(-2, dp(48));
+                dl2.setMarginStart(dp(4));
+                row.addView(del, dl2);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(76));
+                lp.bottomMargin = dp(8);
                 box.addView(row, lp);
             }
             if (!st.ghosts.isEmpty()) {
@@ -1073,7 +1079,7 @@ public class MainActivity extends Activity implements Controller.UiListener {
                 for (int r : st.ghosts) g.append(RadioCore.formatFreq(r)).append("  ");
                 box.addView(text(g.toString(), 14, TEXT_DIM, false));
             }
-            TextView add = text("+  הוסף תדר", 22, ACCENT, true);
+            TextView add = text("+  הוסף תדר", 19, ACCENT, true);
             add.setGravity(Gravity.CENTER);
             GradientDrawable ab = new GradientDrawable();
             ab.setCornerRadius(dp(16));
@@ -1088,10 +1094,10 @@ public class MainActivity extends Activity implements Controller.UiListener {
                     render();
                 } catch (NumberFormatException e) { toastDialog("תדר לא תקין"); }
             }));
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(72));
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(56));
             alp.bottomMargin = dp(12);
             box.addView(add, alp);
-            note.setText(ctl.testing ? ctl.testingNote : "הפסים: איך התדר נקלט כאן, סטריאו, וכמה מהר מגיע השם.");
+            note.setText(ctl.testing ? ctl.testingNote : "לחיצה על שורה: לנגן את התדר. \"לא כאן\" מוציא אותו רק באזור הזה.");
             box.addView(note);
         };
         fill[0].run();

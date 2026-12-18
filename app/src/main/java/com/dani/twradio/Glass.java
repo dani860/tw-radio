@@ -77,7 +77,8 @@ final class Glass {
         k.id = id;
         k.plex = true; k.family = "plex"; k.sheen = false; k.room = 0; k.shadow = 0; k.radius = 1f;
         k.dark = night;
-        if (Theme.BROADCAST.equals(id)) broadcast(k, night);
+        if (st.dialogColor != 0) byHue(k, st.dialogColor | 0xFF000000, night);   // the user's colour, any theme
+        else if (Theme.BROADCAST.equals(id)) broadcast(k, night);
         else classic(k, Theme.byId(id).id, night);
         skin = k;
         faces.clear();
@@ -119,7 +120,11 @@ final class Glass {
         }
         // the others: the hue of the theme's own accent
         ClassicView.Pal p = ClassicView.Pal.of(id, night);
-        int a = Theme.LCD.equals(id) ? p.lcd0 : p.acc;
+        byHue(k, Theme.LCD.equals(id) ? p.lcd0 : p.acc, night);
+    }
+
+    /** Pages, panels and writing tinted by one colour; that colour (made readable) is the accent. */
+    private static void byHue(Skin k, int a, boolean night) {
         float[] hv = new float[3];
         Color.colorToHSV(a | 0xFF000000, hv);
         float h = hv[0], sat = hv[1], val = hv[2];

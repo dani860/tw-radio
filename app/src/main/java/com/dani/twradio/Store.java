@@ -260,6 +260,8 @@ public final class Store {
     public boolean stationColors = true;
     /** Theme "שידור", personal look: accent, glow 0–2, motion 0 full / 1 gentle / 2 still, bigger buttons, bigger frequency. */
     public int accentColor = 0xFF38E1FF;
+    /** The colour of the windows and Settings, any theme; 0 = the theme's own. */
+    public int dialogColor = 0;
     public int glowLevel = 1;
     public int motion = 0;
     public boolean bigButtons = false;
@@ -295,6 +297,8 @@ public final class Store {
     public boolean wheelControl = true;
     public boolean autoResume = true;     // after start-up / wake: tune back to the last station
     public String theme = "base";         // new installs start on בסיס
+    /** בסיס with one row of station keys instead of two (what חדיש was). */
+    public boolean baseOneRow = false;
     public int dayNight = 0;              // 0 by the hour, 1 day, 2 night, 3 like the screen
     public boolean animations = true;
     public boolean mediaSession = false;  // show the station to the system's media controls (experimental)
@@ -907,6 +911,7 @@ public final class Store {
         root.put("backKeeps", backKeepsPlaying);
         root.put("stationColors", stationColors);
         root.put("accentColor", accentColor);
+        root.put("dialogColor", dialogColor);
         root.put("glowLevel", glowLevel);
         root.put("motion", motion);
         root.put("bigButtons", bigButtons);
@@ -932,6 +937,7 @@ public final class Store {
         root.put("wheel", wheelControl);
         root.put("resume", autoResume);
         root.put("theme", theme);
+        root.put("baseOneRow", baseOneRow);
         root.put("dayNight", dayNight);
         root.put("anim", animations);
         root.put("media", mediaSession);
@@ -968,6 +974,7 @@ public final class Store {
         backKeepsPlaying = tmp.backKeepsPlaying;
         stationColors = tmp.stationColors;
         accentColor = tmp.accentColor;
+        dialogColor = tmp.dialogColor;
         glowLevel = tmp.glowLevel;
         motion = tmp.motion;
         bigButtons = tmp.bigButtons;
@@ -1086,6 +1093,7 @@ public final class Store {
         backKeepsPlaying = root.optBoolean("backKeeps", false);
         stationColors = root.optBoolean("stationColors", true);
         accentColor = root.optInt("accentColor", 0xFF38E1FF);
+        dialogColor = root.optInt("dialogColor", 0);
         glowLevel = root.optInt("glowLevel", 1);
         motion = root.optInt("motion", 0);
         bigButtons = root.optBoolean("bigButtons", false);
@@ -1114,6 +1122,9 @@ public final class Store {
         wheelControl = root.optBoolean("wheel", true);
         autoResume = root.optBoolean("resume", true);
         theme = root.optString("theme", "base");
+        baseOneRow = root.optBoolean("baseOneRow", false);
+        // חדיש joined בסיס (18.12): its users keep their one row of keys
+        if (Theme.MODERN.equals(theme)) { theme = Theme.BASE; baseOneRow = true; }
         dayNight = root.optInt("dayNight", 0);
         animations = root.optBoolean("anim", true);
         mediaSession = root.optBoolean("media", false);

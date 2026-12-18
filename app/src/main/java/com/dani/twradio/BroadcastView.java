@@ -767,6 +767,9 @@ final class BroadcastView extends View {
             if (!Platform.TOPWAY.equals(k) && !Platform.JANCAR.equals(k) && !k.startsWith(Platform.FYT))
                 text(c, "סוג המכשיר: " + k + " · עדיין לא נתמך. הגדרות ← מתקדם ← אבחון, ושלחו את היומן",
                         W / 2, SIDE_Y, 20, fReg, k(0xA6CDDAE8), Paint.Align.CENTER);
+        } else if (ctl.weakOfferText() != null) {
+            RectF b = pill(c, NY - 12, ctl.weakOfferText(), ctl::acceptWeak, ctl::dismissWeak);
+            groupL = b.left; groupR = b.right;
         } else if (ctl.newAreaOffer != null && !ctl.scanning) {
             RectF b = pill(c, NY - 12, "אזור חדש · לסרוק?", a::confirmScan, ctl::dismissNewArea);
             groupL = b.left; groupR = b.right;

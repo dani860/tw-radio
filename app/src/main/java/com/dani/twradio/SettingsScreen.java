@@ -128,6 +128,7 @@ final class SettingsScreen {
         fill();
         dlg.setContentView(root);
         dlg.setOnDismissListener(d -> {
+            if (reopening) return;
             previewActive(false);
             if (pickedTheme != null && !pickedTheme.equals(store.theme)) { a.switchTheme(pickedTheme); pickedTheme = null; rebuildOnClose = false; }
             else if (rebuildOnClose) { rebuildOnClose = false; a.rebuild(); }
@@ -136,6 +137,19 @@ final class SettingsScreen {
         dlg.show();
         Window w = dlg.getWindow();
         if (w != null) w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+    }
+
+    private boolean reopening;
+
+    /** Settings drawn again in the new colours, on the same tab, keeping what was chosen. */
+    private void restyle() {
+        reopening = true;
+        previewActive(false);
+        SettingsScreen again = new SettingsScreen(a, ctl, T);
+        again.pickedTheme = pickedTheme;
+        again.rebuildOnClose = rebuildOnClose;
+        again.show();
+        a.getWindow().getDecorView().post(dlg::dismiss);
     }
 
     private void fillRail() {
@@ -219,8 +233,14 @@ final class SettingsScreen {
             if (t.id.equals(shownTheme())) return;
             // only the preview changes now; the screen behind follows when Settings closes
             pickedTheme = t.id;
+            if (Theme.BASE.equals(t.id))
+                android.widget.Toast.makeText(a, "אפשר לבחור כאן למטה שורה אחת של כפתורים במקום שתיים", android.widget.Toast.LENGTH_LONG).show();
             fill();
         }), new LinearLayout.LayoutParams(-1, -2));
+        dialogColors();
+        if (Theme.BASE.equals(shownTheme()))
+            toggle("שורה אחת של כפתורים", "במקום שתי שורות: כפתורים גדולים יותר, פחות בכל מסך", store.baseOneRow,
+                    on -> { store.baseOneRow = on; store.save(); rebuildOnClose = true; previewRender(); });
         divider();
         int dnNow = 0;
         for (int i = 0; i < Theme.DAY_NIGHT_ORDER.length; i++) if (Theme.DAY_NIGHT_ORDER[i] == store.dayNight) dnNow = i;
@@ -473,6 +493,37 @@ final class SettingsScreen {
         return g;
     }
 
+    /** The colour of the windows and of Settings: the theme's own, or one of these. At once. */
+    private void dialogColors() {
+        final int[] colors = {0, 0xFF2F6FE0, 0xFF0D8A80, 0xFFE0913A, 0xFF8A4BD6, 0xFFC2334A, 0xFF5A6B80};
+        String[] names = {"של הערכה", "כחול", "טורקיז", "ענבר", "סגול", "אדום", "אפור"};
+        LinearLayout r = row("צבע החלונות וההגדרות", "הערכה עצמה נשארת בצבעים שלה");
+        LinearLayout box = new LinearLayout(a);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < colors.length; i++) {
+            final int col = colors[i];
+            View d = new View(a);
+            d.setContentDescription(names[i]);
+            boolean on = store.dialogColor == col;
+            if (col == 0) {
+                // "the theme's own": half its accent, half its page
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Glass.CYAN, Glass.skin.dark ? 0xFF20262E : 0xFFF2F2F2});
+                g.setShape(GradientDrawable.OVAL);
+                if (on) g.setStroke(dp(4), Glass.INK); else g.setStroke(dp(1), Glass.DIM);
+                d.setBackground(g);
+            } else d.setBackground(swatch(col, on));
+            d.setOnClickListener(v -> {
+                store.dialogColor = col;
+                changed();
+                restyle();       // Settings itself takes the new colour now, not after closing
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+            if (i > 0) lp.setMarginStart(dp(8));
+            box.addView(d, lp);
+        }
+        r.addView(box, new LinearLayout.LayoutParams(-2, -2));
+    }
+
     private void swatches(String title, String line, int[] colors, String[] names) {
         LinearLayout r = row(title, line);
         LinearLayout box = new LinearLayout(a);
@@ -487,6 +538,7 @@ final class SettingsScreen {
                 store.accentColor = col;
                 for (int k = 0; k < dots.length; k++) dots[k].setBackground(swatch(colors[k], colors[k] == col));
                 changed();
+                restyle();
             });
             dots[i] = d;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));

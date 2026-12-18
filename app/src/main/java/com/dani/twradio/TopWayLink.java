@@ -176,9 +176,15 @@ final class TopWayLink implements RadioLink {
 
     // ---------- incoming ----------
 
+    private String lastRtLine = "";
+
     private void onMessage(Message m) {
         String obj = RadioCore.describe(m.obj);
-        core.log("< " + m.what + " a1=" + m.arg1 + " a2=" + m.arg2 + (obj.isEmpty() ? "" : " " + obj));
+        // the log keeps what tells something: 274 (hundreds of times, the same) is only counted,
+        // and the radiotext only when it changes
+        String line = "< " + m.what + " a1=" + m.arg1 + " a2=" + m.arg2 + (obj.isEmpty() ? "" : " " + obj);
+        if (m.what != 274 && !(m.what == MSG_RT_TEXT && line.equals(lastRtLine))) core.log(line);
+        if (m.what == MSG_RT_TEXT) lastRtLine = line;
         core.count(m.what);
 
         switch (m.what) {
@@ -190,6 +196,7 @@ final class TopWayLink implements RadioLink {
                         core.onFrequency(m.arg2);
                         if (m.obj instanceof String) core.onPs((String) m.obj);
                         break;
+                    case 3: core.levelA = m.arg2; break;   // a number after each tune: maybe the signal (checking)
                     case 4: core.preset = m.arg2; break;
                 }
                 break;
@@ -230,6 +237,7 @@ final class TopWayLink implements RadioLink {
             }
             case MSG_RDS: {
                 core.rdsFlags = m.arg1 & 0xFFFF;
+                core.levelB = m.arg2;                     // 1028's second number: maybe the signal (checking)
                 core.rdsSeen = true;
                 int p = (m.arg1 >> 16) & 0xFFFF;
                 if (p != 0) core.onPi(p);
